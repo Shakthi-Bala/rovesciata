@@ -101,6 +101,9 @@ def main(
   success = torch.zeros(num_envs, dtype=torch.bool, device=device)
   env0_done = False
   frames = [env.render()]
+  has_ball = hasattr(command, "kicked")
+  kick_any = torch.zeros(num_envs, dtype=torch.bool, device=device)
+  goal_speed_max = torch.zeros(num_envs, device=device)
 
   obs = vec_env.get_observations()
   while not done_envs.all():
@@ -132,6 +135,11 @@ def main(
       torch.where(active, compute_ee_orientation_error(r, ee_body_names), 0.0)
     )
 
+    if has_ball:  # any strike in the window, over all kick cycles of the episode
+      first = ~done_envs & (command.time_steps > 0)
+      kick_any |= command.kicked & first
+      goal_speed_max = torch.where(first & command.kicked,
+                                   torch.maximum(goal_speed_max, command.ball_goal_speed()), goal_speed_max)
     terminated = env.termination_manager.terminated
     truncated = env.termination_manager.time_outs
     newly_done = dones.bool() & ~done_envs
@@ -147,6 +155,9 @@ def main(
   steps = torch.stack(actives).sum(0).clamp(min=1)
   metrics = {k: (torch.stack(v).sum(0) / steps).mean().item() for k, v in acc.items()}
   metrics = {"success_rate": success.float().mean().item(), **metrics}
+  if has_ball:
+    metrics["kick_contact_rate"] = kick_any.float().mean().item()
+    metrics["ball_goal_speed_max_mean"] = goal_speed_max.mean().item()
   metrics["env0_success"] = bool(success[0])
   metrics["env0_frames"] = len(frames)
 

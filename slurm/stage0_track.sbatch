@@ -6,7 +6,7 @@
 #   MOTION=jumps1_subject1 sbatch slurm/stage0_track.sbatch
 #   CSV=data/retarget/ronaldo_kick.csv MOTION=ronaldo_kick sbatch slurm/stage0_track.sbatch
 #   ITERS=50 sbatch slurm/stage0_track.sbatch                          # smoke test
-#   RUN_DIR=logs/rsl_rl/g1_tracking/<run> sbatch slurm/stage0_track.sbatch   # eval only
+#   RUN_DIR=logs/rsl_rl/$EXP/<run> sbatch slurm/stage0_track.sbatch   # eval only
 #   RESUME_RUN=<run dir name> RESUME_CKPT=model_9999.pt ...   # fine-tune from a checkpoint
 #                                                            # (ITERS = additional iterations)
 #
@@ -28,7 +28,8 @@ CSV=${CSV:-data/lafan1_g1/${MOTION}.csv}
 CSV_FPS=${CSV_FPS:-30}
 ITERS=${ITERS:-10000}
 NUM_ENVS=${NUM_ENVS:-4096}
-TASK=Mjlab-Tracking-Flat-Unitree-G1
+TASK=${TASK:-Mjlab-Tracking-Flat-Unitree-G1}   # Stage 3: TASK=G1-Kick-Ball-Flat EXP=g1_kick_ball
+EXP=${EXP:-g1_tracking}
 NPZ=data/motions/${MOTION}.npz
 RUN_NAME=${RUN_NAME:-${MOTION}_it${ITERS}}
 
@@ -56,7 +57,7 @@ notify --title "▶️ Stage ${STAGE:-0} training started: $RUN_NAME" "motion=$M
 (
   sleep 600
   while true; do
-    RD=$(ls -dt logs/rsl_rl/g1_tracking/*_"$RUN_NAME" 2>/dev/null | head -1)
+    RD=$(ls -dt logs/rsl_rl/$EXP/*_"$RUN_NAME" 2>/dev/null | head -1)
     if [[ -n $RD ]]; then
       third_party/mjlab/.venv/bin/python tools/plot_training.py --run-dir "$RD" --out "$RD/progress.png" >/dev/null 2>&1 \
         && notify --color grey --title "📈 $RUN_NAME progress" "$(date +%H:%M) · checkpoints: $(ls "$RD"/model_*.pt 2>/dev/null | wc -l)" "$RD/progress.png"
@@ -75,12 +76,12 @@ $MJPY -m mjlab.scripts.train $TASK \
   ${RESUME_RUN:+--agent.resume True --agent.load-run "$RESUME_RUN" --agent.load-checkpoint "${RESUME_CKPT:-model_.*.pt}"}
 
 kill $PROGRESS_PID 2>/dev/null || true
-RUN_DIR=$(ls -dt logs/rsl_rl/g1_tracking/*_"$RUN_NAME" | head -1)
+RUN_DIR=$(ls -dt logs/rsl_rl/$EXP/*_"$RUN_NAME" | head -1)
 fi
 CKPT=$(ls "$RUN_DIR"/model_*.pt | sort -t_ -k2 -n | tail -1)
 echo "[stage0] run dir: $RUN_DIR  checkpoint: $CKPT"
 
-$MJPY tools/eval_render_local.py --checkpoint-file "$CKPT" --motion-file "$NPZ" \
+$MJPY tools/eval_render_local.py --task "$TASK" --checkpoint-file "$CKPT" --motion-file "$NPZ" \
   --output-dir "outputs/eval/$(basename "$RUN_DIR")"
 
 EVAL=outputs/eval/$(basename "$RUN_DIR")

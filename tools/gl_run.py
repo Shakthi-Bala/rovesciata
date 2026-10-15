@@ -59,6 +59,10 @@ def _retry_tensorboard_writes():
 
 _retry_tensorboard_writes()
 
+# Register this repo's mjlab tasks (src/g1kick: G1-Kick-Ball-Flat) before train/play parse args.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+import g1kick  # noqa: E402,F401
+
 if len(sys.argv) < 2:
   sys.exit(__doc__)
 if sys.argv[1] == "-m":

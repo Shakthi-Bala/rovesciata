@@ -1,0 +1,97 @@
+"""Stage 3 task: G1 tracks the bicycle-kick reference AND strikes a crossed ball toward goal.
+
+= mjlab's BeyondMimic G1 tracking config + a ball entity, ball-aware motion command,
+ball observations (appended LAST so a Stage 2 policy can be widened with zero weights,
+see tools/expand_checkpoint.py), and kick rewards on top of the unchanged tracking rewards.
+"""
+
+import mujoco
+
+from mjlab.entity import EntityCfg
+from mjlab.envs import ManagerBasedRlEnvCfg
+from mjlab.managers.observation_manager import ObservationTermCfg
+from mjlab.managers.reward_manager import RewardTermCfg
+from mjlab.sensor import ContactMatch, ContactSensorCfg
+from mjlab.tasks.tracking.config.g1.env_cfgs import unitree_g1_flat_tracking_env_cfg
+from mjlab.tasks.tracking.mdp import MotionCommandCfg
+from mjlab.utils.noise import UniformNoiseCfg as Unoise
+
+from . import mdp
+
+BALL_RADIUS = 0.11  # FIFA size 5: 68-70 cm circumference
+BALL_MASS = 0.43
+
+
+def ball_spec() -> mujoco.MjSpec:
+  spec = mujoco.MjSpec()
+  body = spec.worldbody.add_body(name="ball")
+  body.add_freejoint(name="ball_joint")
+  body.add_geom(
+    name="ball_geom",
+    type=mujoco.mjtGeom.mjGEOM_SPHERE,
+    size=(BALL_RADIUS, 0, 0),
+    mass=BALL_MASS,
+    friction=(0.6, 0.005, 0.0001),
+    condim=6,  # rolling friction
+    solref=(0.01, 0.4),  # stiff, underdamped -> some bounce
+    rgba=(0.95, 0.95, 0.95, 1.0),
+  )
+  # Thin hollow shell: I = 2/3 m r^2
+  body.mass = BALL_MASS
+  body.inertia = (2 / 3 * BALL_MASS * BALL_RADIUS**2,) * 3
+  body.explicitinertial = True
+  return spec
+
+
+def g1_kick_ball_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+  cfg = unitree_g1_flat_tracking_env_cfg(play=play)
+  cfg.scene.entities["ball"] = EntityCfg(spec_fn=ball_spec)
+
+  feet_vs_ball = ContactSensorCfg(
+    name="ball_kick_foot",
+    primary=ContactMatch(mode="body", pattern=("left_ankle_roll_link", "right_ankle_roll_link"),
+                         entity="robot"),
+    secondary=ContactMatch(mode="geom", pattern="ball_geom", entity="ball"),
+    fields=("found",),
+    reduce="none",
+    num_slots=1,
+  )
+  upper_vs_ball = ContactSensorCfg(
+    name="ball_upper_body",
+    primary=ContactMatch(mode="body", pattern=r".*(pelvis|torso|shoulder|elbow|wrist|hand|head).*",
+                         entity="robot"),
+    secondary=ContactMatch(mode="geom", pattern="ball_geom", entity="ball"),
+    fields=("found",),
+    reduce="none",
+    num_slots=1,
+  )
+  cfg.scene.sensors = tuple(cfg.scene.sensors or ()) + (feet_vs_ball, upper_vs_ball)
+  cfg.sim.nconmax = 45  # + ball/ground and ball/robot contacts
+
+  # Swap in the ball-aware motion command (same tracking fields).
+  old = cfg.commands["motion"]
+  assert isinstance(old, MotionCommandCfg)
+  fields = {k: getattr(old, k) for k in old.__dataclass_fields__}
+  cfg.commands["motion"] = mdp.KickBallMotionCommandCfg(**fields)
+
+  # Observations: ball terms appended at the END (checkpoint widening relies on it).
+  actor = cfg.observations["actor"].terms
+  actor["ball_pos_b"] = ObservationTermCfg(func=mdp.ball_pos_b, params={"command_name": "motion"},
+                                           noise=Unoise(n_min=-0.03, n_max=0.03))
+  actor["ball_vel_b"] = ObservationTermCfg(func=mdp.ball_vel_b, params={"command_name": "motion"},
+                                           noise=Unoise(n_min=-0.2, n_max=0.2))
+  critic = cfg.observations["critic"].terms
+  critic["ball_pos_b"] = ObservationTermCfg(func=mdp.ball_pos_b, params={"command_name": "motion"})
+  critic["ball_vel_b"] = ObservationTermCfg(func=mdp.ball_vel_b, params={"command_name": "motion"})
+  critic["time_to_contact"] = ObservationTermCfg(func=mdp.time_to_contact,
+                                                 params={"command_name": "motion"})
+
+  # Kick rewards on top of the (unchanged) tracking rewards; tracking terms sum to ~6/step.
+  cfg.rewards["kick_foot_contact"] = RewardTermCfg(
+    func=mdp.kick_foot_contact, weight=5.0, params={"command_name": "motion"})
+  cfg.rewards["ball_toward_goal"] = RewardTermCfg(
+    func=mdp.ball_toward_goal, weight=3.0,
+    params={"command_name": "motion", "target_speed": 12.0, "duration_s": 0.4})
+  cfg.rewards["ball_upper_body"] = RewardTermCfg(
+    func=mdp.ball_body_contact, weight=-1.0, params={"sensor_name": "ball_upper_body"})
+  return cfg
