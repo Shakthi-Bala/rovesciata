@@ -75,6 +75,7 @@ flowchart LR
 | **Kick, real jump** | **0.8 s** | step 2 | **87.9%** | 13.8 cm | – | – |
 | Ball, contact reward | 0.6 s | step 1 + ball inputs | 68.0% | 13.1 cm | 19.5% | 1.25 m/s |
 | **Ball, + proximity reward** | 0.6 s | previous | 79.3% | 13.4 cm | **90.6%** | **6.65 m/s** |
+| Ball, curriculum step 2 | 0.7 s | previous | 78.1% | 14.1 cm | 90.6% | 5.65 m/s |
 
 <sub>256 evaluation episodes of 10 s each (~8 kick cycles). Success = no early termination.
 ¹ Root-relative mean per-body position error. Ball strikes = episodes with a kicking-foot/ball
@@ -151,7 +152,8 @@ Written for a SLURM cluster (WPI Turing): MuJoCo renders with OSMesa
 - [x] Video → 3D human → G1 motion, physically consistent
 - [x] Motion-tracking policy at the real airtime (curriculum)
 - [x] Crossed ball + overhead strike (0.6 s airtime)
-- [ ] Ball task at the real 0.8 s airtime (curriculum in progress)
+- [x] Ball task carried to 0.7 s airtime (strike rate held at 90.6%)
+- [ ] Ball task at the real 0.8 s airtime (training)
 - [ ] Goal frame + scoring metric; landing from the close-up angle
 - [ ] The full move: Ronaldo → Vázquez → Carvajal's cross → bicycle kick → Juventus fans applauding
 
