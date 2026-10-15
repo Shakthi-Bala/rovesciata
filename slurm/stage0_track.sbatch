@@ -48,6 +48,19 @@ if [[ ! -f $NPZ || $CSV -nt $NPZ ]]; then
 fi
 
 notify --title "▶️ Stage 0 training started: $RUN_NAME" "motion=$MOTION, iters=$ITERS, envs=$NUM_ENVS, GPU=$GPU"
+# hourly progress curves to Discord while training runs
+(
+  sleep 600
+  while true; do
+    RD=$(ls -dt logs/rsl_rl/g1_tracking/*_"$RUN_NAME" 2>/dev/null | head -1)
+    if [[ -n $RD ]]; then
+      third_party/mjlab/.venv/bin/python tools/plot_training.py --run-dir "$RD" --out "$RD/progress.png" >/dev/null 2>&1 \
+        && notify --color grey --title "📈 $RUN_NAME progress" "$(date +%H:%M) · checkpoints: $(ls "$RD"/model_*.pt 2>/dev/null | wc -l)" "$RD/progress.png"
+    fi
+    sleep ${PROGRESS_EVERY:-3600}
+  done
+) &
+PROGRESS_PID=$!
 $MJPY -m mjlab.scripts.train $TASK \
   --env.commands.motion.motion-file "$NPZ" \
   --env.scene.num-envs "$NUM_ENVS" \
@@ -56,6 +69,7 @@ $MJPY -m mjlab.scripts.train $TASK \
   --agent.run-name "$RUN_NAME" \
   --log-root logs/rsl_rl
 
+kill $PROGRESS_PID 2>/dev/null || true
 RUN_DIR=$(ls -dt logs/rsl_rl/g1_tracking/*_"$RUN_NAME" | head -1)
 CKPT=$(ls "$RUN_DIR"/model_*.pt | sort -t_ -k2 -n | tail -1)
 echo "[stage0] run dir: $RUN_DIR  checkpoint: $CKPT"

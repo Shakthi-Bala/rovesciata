@@ -7,3 +7,4 @@ export OSMESA_LIB=/scratch/sbalamurugan/envs/osmesa/lib/libOSMesa.so.8
 MJPY="third_party/mjlab/.venv/bin/python tools/gl_run.py"
 # GPU nodes have no git binary; rsl_rl imports GitPython (code-state logging is try/except'd).
 export GIT_PYTHON_REFRESH=quiet
+export PYTHONUNBUFFERED=1  # live log lines in SLURM output files
