@@ -15,8 +15,8 @@ broadcast video ──GVHMR──▶ SMPL-X motion ──GMR──▶ G1 joint t
 
 | Stage | Goal | Status |
 |---|---|---|
-| 0 | Train BeyondMimic tracking on G1 with a provided LAFAN1 motion | in progress |
-| 1 | Extract the kick from video (GVHMR), retarget (GMR), inspect in MuJoCo | in progress — needs SMPL/SMPL-X models |
+| 0 | Train BeyondMimic tracking on G1 with a provided LAFAN1 motion | training (pipeline verified) |
+| 1 | Extract the kick from video (GVHMR), retarget (GMR), inspect in MuJoCo | done: `data/retarget/kick_side_f6-92_static_75fps.csv` |
 | 2 | Train a tracking policy on the kick (back/hand landing contacts allowed) | |
 | 3 | Add the ball; reward contact timing + shot direction | |
 | 4 | Full sequence (pass, cross, kick, crowd) | |
@@ -51,7 +51,26 @@ broadcast video ──GVHMR──▶ SMPL-X motion ──GMR──▶ G1 joint t
 - GVHMR env uses torch 2.3+cu121 → run it on L40S/A100/H100, not the Blackwell RTX Pro 6000.
 - mjlab uses torch 2.14+cu130 (driver 595 on the nodes is fine).
 
+## Stage 1 result
+
+`data/retarget/kick_side_f6-92_static_75fps.csv` — 87 frames, 1.16 s real time, Unitree CSV
+convention (xyz, quat xyzw, 29 joints) for `slurm/stage0_track.sbatch` with `CSV_FPS=75`.
+Run-up on the ground, takeoff frame 40, kick (foot highest) frame 64; clip ends mid-fall.
+Physics-root numbers: takeoff COM vz 3.15 m/s, COM apex gain 0.51 m, horizontal 1.8 m/s —
+human-athletic, likely beyond G1; expect to need a gentler variant (shorter `--airtime`).
+
 ## Gotchas found so far
+
+- **The kick_side shot is a ~3x slow-motion replay.** Live broadcast (16.9→17.22 s): takeoff→ball
+  contact 0.32 s, airtime ~0.8 s; the replay takes ~21 frames takeoff→contact. Treated as 75 fps.
+  At 25 fps the motion would need ~1.8 s of hang time.
+- **Height drift:** GVHMR (static-camera mode on a moving camera) drifts ~0.9 m downward over the
+  clip. `retarget_gvhmr.py --physics-root` rebuilds the root: lowest point on the ground during the
+  run-up, ballistic COM in flight (gravity + live-measured airtime). Joint angles untouched.
+- **Moving camera:** kick_side is a moving, zooming camera (likely cable cam); GVHMR's SimpleVO crashes and
+  rotation-only VO (`tools/broadcast_vo.py`) doesn't fit, so GVHMR runs in static-camera mode.
+- **SMPL not needed:** `tools/gvhmr_demo.py` renders GVHMR's videos with the SMPL-X mesh when
+  SMPL_NEUTRAL.pkl is absent (the model itself only needs SMPL-X).
 
 - GVHMR's demo re-encodes input at a hardcoded 30 fps; our clip is 25 fps, so its output is
   treated as 25 fps downstream (otherwise the kick plays 1.2× fast).

@@ -34,9 +34,13 @@ STATIC=${STATIC:-1}      # kick_side is a moving camera (cable cam?): rotation-o
                          # so assume static; camera turning then shows up as root-yaw drift,
                          # which retarget_gvhmr.py can remove (--fix-heading)
 TAG=${TAG:-$([[ $STATIC == 1 ]] && echo static || echo vo)}
+MOTION_FPS=${MOTION_FPS:-75}   # kick_side is a ~3x slow-motion replay: live broadcast takeoff->contact
+                               # = 0.32 s vs 21 replay frames, airtime ~0.8 s (see README)
+RETARGET_ARGS=${RETARGET_ARGS:---physics-root --airtime 0.8}
 NAME=${CLIP}_f${START}-${END}_${TAG}
 PY=/scratch/$USER/envs/gvhmr/bin/python
 FF=${FF:-$HOME/miniconda3/envs/cv/bin/ffmpeg}
+export PATH=/scratch/$USER/envs/bin_extra:$PATH   # ffmpeg/ffprobe only (GVHMR shells out to ffmpeg)
 OUT=$ROOT/outputs/gvhmr
 LOG=logs/slurm/${SLURM_JOB_NAME:-s1}_${SLURM_JOB_ID:-x}.out
 notify() { python3 "$ROOT/tools/notify.py" "$@" || true; }
@@ -91,17 +95,17 @@ R=$OUT/$NAME
 $FF -loglevel error -y -i "$R/${NAME}_3_incam_global_horiz.mp4" -vf scale=1280:-2 -c:v libx264 -crf 28 \
   "$R/preview_incam_global.mp4" || true
 notify --color green --title "✅ Stage 1a GVHMR done: $NAME" \
-  "SMPL-X motion extracted ($((END-START+1)) frames @25 fps) -> outputs/gvhmr/$NAME/hmr4d_results.pt. Video: in-camera overlay | world view." \
+  "SMPL-X motion extracted ($((END-START+1)) frames) -> outputs/gvhmr/$NAME/hmr4d_results.pt. Video: in-camera overlay | world view." \
   "$R/preview_incam_global.mp4"
 
 # Stage 1b: retarget to G1 with GMR (CPU), headless render, side-by-side with the clip
-RT=data/retarget/$NAME
+RT=data/retarget/${NAME}_${MOTION_FPS}fps
 MUJOCO_GL=osmesa OSMESA_LIB=/scratch/$USER/envs/osmesa/lib/libOSMesa.so.8 \
   /scratch/$USER/envs/gmr/bin/python tools/retarget_gvhmr.py --gvhmr-pred "$R/hmr4d_results.pt" \
-  --fps 25 --out "$RT" ${FIX_HEADING:+--fix-heading}
-$FF -loglevel error -y -i "$OUT/$NAME.mp4" -i "$RT.mp4" -filter_complex \
-  "[0:v]scale=-2:480[a];[1:v]scale=-2:480[b];[a][b]hstack=inputs=2" -c:v libx264 -crf 26 \
-  "${RT}_side_by_side.mp4"
+  --fps "$MOTION_FPS" --out "$RT" $RETARGET_ARGS ${FIX_HEADING:+--fix-heading}
+$FF -loglevel error -y -r "$MOTION_FPS" -i "$OUT/$NAME.mp4" -r "$MOTION_FPS" -i "$RT.mp4" -filter_complex \
+  "[0:v]scale=-2:480,setsar=1[a];[1:v]scale=-2:480,setsar=1[b];[a][b]hstack=inputs=2" -r "$MOTION_FPS" \
+  -c:v libx264 -crf 24 "${RT}_side_by_side.mp4"   # clip re-timed to real speed
 notify --color green --title "🤖 Stage 1b retarget done: $NAME" \
   "G1 motion (GMR) -> $RT.csv (mjlab input). Stats:
 \`\`\`

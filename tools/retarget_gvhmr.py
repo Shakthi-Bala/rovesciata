@@ -47,6 +47,73 @@ from general_motion_retargeting.utils.smpl import (  # noqa: E402
 FOOT_BODIES = ("left_ankle_roll_link", "right_ankle_roll_link")
 
 
+def lowest_collision_point(model, data):
+  """Lowest z over collision geoms (contype/conaffinity != 0). Visual meshes are skipped:
+  their bounding spheres are far larger than the parts and made the robot float."""
+  low = np.inf
+  for g in range(model.ngeom):
+    if model.geom_bodyid[g] == 0:  # floor / world geoms
+      continue
+    if model.geom_contype[g] == 0 and model.geom_conaffinity[g] == 0:
+      continue
+    t, r, z = model.geom_type[g], model.geom_size[g, 0], data.geom_xpos[g, 2]
+    if t == mujoco.mjtGeom.mjGEOM_SPHERE:
+      low = min(low, z - r)
+    elif t == mujoco.mjtGeom.mjGEOM_CAPSULE:
+      axis_z = data.geom_xmat[g].reshape(3, 3)[2, 2]
+      low = min(low, z - abs(axis_z) * model.geom_size[g, 1] - r)
+    else:
+      low = min(low, z - model.geom_rbound[g])
+  return low
+
+
+def physics_root(model, qpos, fps, takeoff=None, airtime=0.8, land_com_z=0.2,
+                 takeoff_to_contact=0.32, g=9.81):
+  """Rebuild the root trajectory (joint angles untouched) for a run-up + jump motion:
+    run-up [0, takeoff]: shift each frame vertically so the lowest collision point is on the
+      ground (smoothed);
+    flight (takeoff, end]: centre of mass follows a ballistic arc that leaves the ground at
+      takeoff and comes down to land_com_z after `airtime` seconds; horizontal COM velocity is
+      constant (least-squares line through the reconstructed COM).
+  Monocular reconstruction (esp. GVHMR in static-camera mode on a moving camera) drifts in
+  height; a free-flying body has no such freedom, so this removes the drift where physics
+  pins it down. airtime / takeoff_to_contact come from timing the live broadcast.
+  takeoff=None: kick frame (highest foot) minus takeoff_to_contact."""
+  data = mujoco.MjData(model)
+  foot_ids = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, n) for n in FOOT_BODIES]
+  T = len(qpos)
+  low, com, foot_max = np.zeros(T), np.zeros((T, 3)), np.zeros(T)
+  for t, q in enumerate(qpos):
+    data.qpos[:] = q
+    mujoco.mj_forward(model, data)
+    low[t] = lowest_collision_point(model, data)
+    com[t] = data.subtree_com[1]
+    foot_max[t] = max(data.xpos[i, 2] for i in foot_ids)
+  kick = int(np.argmax(foot_max))
+  if takeoff is None:
+    takeoff = max(1, kick - int(round(takeoff_to_contact * fps)))
+  out = qpos.copy()
+  # run-up: ground contact every frame (moving-average smoothed offset)
+  dz = -low[: takeoff + 1]
+  k = min(5, len(dz))
+  dz = np.convolve(np.pad(dz, (k // 2, k - 1 - k // 2), mode="edge"), np.ones(k) / k, mode="valid")
+  out[: takeoff + 1, 2] += dz
+  # flight: ballistic COM
+  z0 = com[takeoff, 2] + dz[-1]
+  v0 = (land_com_z - z0 + 0.5 * g * airtime**2) / airtime
+  t = (np.arange(takeoff + 1, T) - takeoff) / fps
+  out[takeoff + 1:, 2] += (z0 + v0 * t - 0.5 * g * t**2) - com[takeoff + 1:, 2]
+  if T - takeoff > 3:  # constant horizontal COM velocity, anchored at takeoff
+    ts = np.arange(takeoff, T) - takeoff
+    xy = com[takeoff:, :2] - com[takeoff, :2]
+    vel = (ts[:, None] * xy).sum(0) / (ts**2).sum()
+    out[takeoff + 1:, :2] += (com[takeoff, :2] + vel * ts[1:, None]) - com[takeoff + 1:, :2]
+  info = {"takeoff_frame": int(takeoff), "kick_frame": int(kick), "takeoff_com_vz": float(v0),
+          "com_apex_gain_m": float(max(v0, 0) ** 2 / (2 * g)),
+          "com_horizontal_speed": float(np.linalg.norm(vel) * fps) if T - takeoff > 3 else None}
+  return out, info
+
+
 def remove_yaw_trend(qpos, frames=None):
   """Remove a linear trend from the root heading (world yaw), e.g. drift caused by running
   GVHMR with a static-camera assumption on a turning camera. Root velocities are rotated by
@@ -94,9 +161,14 @@ def main():
   ap.add_argument("--robot", default="unitree_g1")
   ap.add_argument("--out", required=True, help="output prefix")
   ap.add_argument("--ground-clearance", type=float, default=0.0,
-                  help="lowest robot geom over the whole motion is placed at this height")
+                  help="lowest collision geom over the whole motion is placed at this height")
   ap.add_argument("--fix-heading", action="store_true", help="remove linear root-yaw drift")
   ap.add_argument("--heading-fit-frames", help="lo,hi frame range for the yaw trend fit")
+  ap.add_argument("--physics-root", action="store_true",
+                  help="ground contact during run-up + ballistic COM in flight (see physics_root)")
+  ap.add_argument("--takeoff-frame", type=int)
+  ap.add_argument("--airtime", type=float, default=0.8, help="takeoff -> landing (s), real time")
+  ap.add_argument("--land-com-z", type=float, default=0.2, help="COM height when landing on the back")
   ap.add_argument("--no-render", action="store_true")
   a = ap.parse_args()
 
@@ -116,19 +188,23 @@ def main():
     qpos, yaw_removed = remove_yaw_trend(qpos, rng)
     print(f"[retarget] removed {yaw_removed:.1f} deg of linear heading drift")
 
-  # Ground: shift so the lowest geom point over the motion sits at the clearance height.
   model = mujoco.MjModel.from_xml_path(str(ROBOT_XML_DICT[a.robot]))
   data = mujoco.MjData(model)
+  phys = None
+  if a.physics_root:
+    qpos, phys = physics_root(model, qpos, fps, a.takeoff_frame, a.airtime, a.land_com_z)
+    print(f"[retarget] physics root: {phys}")
+
+  # Ground: shift so the lowest geom point over the motion sits at the clearance height.
   low, foot_z, pelvis_z = [], [], []
   foot_ids = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, n) for n in FOOT_BODIES]
   for q in qpos:
     data.qpos[:] = q
     mujoco.mj_forward(model, data)
-    # lowest point of each geom's bounding sphere (conservative)
-    low.append(np.min(data.geom_xpos[:, 2] - model.geom_rbound))
+    low.append(lowest_collision_point(model, data))
     foot_z.append(min(data.xpos[i, 2] for i in foot_ids))
     pelvis_z.append(data.qpos[2])
-  shift = a.ground_clearance - float(np.min(low))
+  shift = 0.0 if a.physics_root else a.ground_clearance - float(np.min(low))
   qpos[:, 2] += shift
   foot_z = np.array(foot_z) + shift
   pelvis_z = np.array(pelvis_z) + shift
@@ -142,8 +218,11 @@ def main():
     "pelvis_z_min_max": [float(pelvis_z.min()), float(pelvis_z.max())],
     "lowest_foot_z_max": float(foot_z.max()),
     "frames_both_feet_above_10cm": int((foot_z > 0.10).sum()),
+    "lowest_point_min_m": float(np.min(low) + shift),
     "joint_limit_hits": {n: int(c) for n, c in zip(names, at_limit.sum(0)) if c},
   }
+  if phys:
+    stats["physics_root"] = phys
   (Path(f"{out}_stats.json")).write_text(json.dumps(stats, indent=1))
   print(json.dumps(stats, indent=1))
 
