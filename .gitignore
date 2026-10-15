@@ -36,3 +36,6 @@ cookies.txt
 
 # Discord webhook URL (secret)
 .discord_webhook
+
+# downloaded archives (licensed body models etc.)
+*.zip

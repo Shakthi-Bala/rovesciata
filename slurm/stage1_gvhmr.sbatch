@@ -83,7 +83,7 @@ PYEOF
     outputs/gvhmr/$NAME/preprocess/vitpose_midkick.jpg
   exit 0
 fi
-$PY tools/demo/demo.py "${ARGS[@]}"
+$PY "$ROOT/tools/gvhmr_demo.py" "${ARGS[@]}"   # demo.py + SMPL-X-only render fallback
 cd "$ROOT"
 
 R=$OUT/$NAME
