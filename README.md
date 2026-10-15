@@ -1,92 +1,167 @@
-# ronaldo_bicycle_kick_Unitree_G1
+# Ronaldo's Bicycle Kick on a Unitree G1 Humanoid
 
-Make a simulated Unitree G1 reproduce Cristiano Ronaldo's bicycle kick vs Juventus
-(UCL quarter-final, 3 Apr 2018) — from broadcast video, no mocap.
+**From one broadcast replay to a physics-simulated humanoid that strikes the ball overhead, with no motion capture.**
 
+Cristiano Ronaldo's overhead kick vs Juventus (UEFA Champions League quarter-final, 3 April 2018)
+reconstructed in 3D from a single TV camera, retargeted to a 29-DoF Unitree G1, and learned as a
+physics-based control policy with deep reinforcement learning, including the cross and the strike.
+
+<p align="center">
+  <img src="docs/media/hero.gif" alt="Broadcast replay, GVHMR 3D body reconstruction, kinematic G1 retarget, and the trained G1 policy striking a crossed ball in physics simulation, synchronised" width="100%">
+</p>
+<p align="center"><sub>Left to right: broadcast replay · 3D human reconstruction (GVHMR) · motion retargeted to the G1 · trained RL policy in MuJoCo physics, kicking a crossed ball (green ghost = reference). Shown at the replay's 3× slow motion.</sub></p>
+
+## Highlights
+
+| | |
+|---|---|
+| **Real-speed bicycle kick** | **87.9%** of 10 s evaluation episodes completed (~8 consecutive kicks each) with the real 0.8 s airtime, vs **0%** when trained from scratch: an airtime curriculum made it learnable |
+| **Overhead strike on a crossed ball** | **90.6%** of episodes strike a lofted cross inside a ±0.15 s window; ball speed toward goal **6.65 m/s** (from 19.5% / 1.25 m/s), via reward shaping |
+| **No mocap, one camera** | Monocular 3D reconstruction from a moving, zooming broadcast camera, fixed with physics: slow-motion detection, contact-pinned run-up, ballistic flight |
+| **Scale** | 4096 parallel MuJoCo-Warp environments on one GPU, ~127k sim steps/s; each policy trains in ~1–1.5 h |
+
+<p align="center">
+  <img src="docs/media/sim_real_speed.gif" alt="Trained G1 policy performing the bicycle kick at real speed in physics simulation" width="60%">
+</p>
+<p align="center"><sub>Real-speed policy (0.8 s airtime): run-up, plant, kicking leg over the head, fall and landing. White = simulated robots, green = reference motion.</sub></p>
+
+## How it works
+
+```mermaid
+flowchart LR
+  A["Broadcast replay<br/>(UEFA, 25 fps)"] --> B["Person tracking<br/>YOLOv8 + ByteTrack"]
+  B --> C["3D human motion<br/>GVHMR → SMPL-X"]
+  C --> D["Retargeting<br/>GMR → G1 29-DoF"]
+  D --> E["Physics-consistent root<br/>contacts + ballistic COM"]
+  E --> F["Motion tracking RL<br/>BeyondMimic / PPO in mjlab"]
+  F --> G["Airtime curriculum<br/>0.6 → 0.7 → 0.8 s"]
+  G --> H["Ball task<br/>cross + strike rewards"]
 ```
-broadcast video ──GVHMR──▶ SMPL-X motion ──GMR──▶ G1 joint trajectory (CSV)
-                                                  │
-                                       mjlab csv_to_npz (FK)
-                                                  ▼
-                         BeyondMimic-style tracking policy (PPO, mjlab / MuJoCo Warp)
-```
 
-## Stages
+1. **Video → 3D human.** Ronaldo is tracked through a crowded penalty box (YOLOv8 + ByteTrack) and
+   his full-body motion is reconstructed in 3D with [GVHMR](https://github.com/zju3dv/GVHMR) (SMPL-X).
+2. **Human → robot.** [GMR](https://github.com/YanjieZe/GMR) retargets the motion to the G1's
+   29 joints; a physics pass rebuilds the root trajectory (below).
+3. **Robot → policy.** A [BeyondMimic](https://beyondmimic.github.io/)-style whole-body tracking
+   policy is trained with PPO in [mjlab](https://github.com/mujocolab/mjlab) (MuJoCo Warp, GPU).
+4. **Curriculum.** The real jump is out of reach from scratch, so the reference jump is scaled up
+   step by step (0.6 → 0.7 → 0.8 s airtime), warm-starting each stage from the last.
+5. **Ball.** A custom mjlab task launches a lofted cross that meets the kicking foot at the strike
+   frame and rewards contact, foot–ball proximity and ball speed toward the goal.
 
-| Stage | Goal | Status |
-|---|---|---|
-| 0 | Train BeyondMimic tracking on G1 with a provided LAFAN1 motion | done: 99.6% success, r-MPKPE 3.3 cm |
-| 1 | Extract the kick from video (GVHMR), retarget (GMR), inspect in MuJoCo | done: `data/retarget/kick_side_f6-92_static_75fps.csv` |
-| 2 | Train a tracking policy on the kick | done: real 0.8 s airtime 87.9% via curriculum 0.6→0.7→0.8 s (0% from scratch) |
-| 3 | Add the ball; reward contact timing + shot direction | in progress: 90.6% strikes, 6.6 m/s to goal at 0.6 s airtime; curriculum to 0.8 s running |
-| 4 | Full sequence (pass, cross, kick, crowd) | |
+## Results
 
-## Source footage
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/fig_curriculum_dark.png">
+  <img src="docs/media/fig_curriculum_light.png" alt="Bar chart: success 0% for the real-speed kick trained from scratch; 79%, 89%, 88% along the airtime curriculum 0.6, 0.7, 0.8 s" width="100%">
+</picture>
 
-`data/videos/ronaldo_all_angles.mp4` — UEFA "Cristiano Ronaldo overhead kick from all angles"
-(youtube.com/watch?v=Nt8198a0acA, 1080p, 25 fps). Not committed.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/fig_training_dark.png">
+  <img src="docs/media/fig_training_light.png" alt="Training curves: mean episode length stays near 2.5 s from scratch, while the curriculum run reaches about 7.8 s at the real airtime" width="100%">
+</picture>
 
-| Clip | Range (s) | Frames | Notes |
-|---|---|---|---|
-| `data/clips/kick_side.mp4` | 105.60–109.32 | 93 | wide side camera, pans/zooms; Ronaldo enters ~f20, strike ~f64–80, landing cut off |
-| `data/clips/kick_closeup.mp4` | 68.80–72.00 | 80 | close-up of strike + landing + get-up (backup for landing) |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/fig_ball_dark.png">
+  <img src="docs/media/fig_ball_light.png" alt="Bar charts: strike rate rises from 19.5% to 90.6% and ball speed toward goal from 1.25 to 6.65 m/s when a dense proximity reward is added" width="100%">
+</picture>
 
-## Layout
-
-- `setup/install.sh` — clones pinned `third_party/` repos, builds envs, fetches GVHMR checkpoints
-- `setup/link_body_models.sh` — links licensed SMPL/SMPL-X models into GVHMR + GMR
-- `slurm/` — job scripts (`env_mjlab.sh` holds the cluster GL workaround)
-- `tools/` — our scripts:
-  - `csv_to_npz_local.py` — mjlab motion conversion without WandB (saves locally)
-  - `eval_render_local.py` — headless eval metrics + mp4 for a local checkpoint
-  - `gl_run.py` — launcher that makes MuJoCo's OSMesa backend import correctly
-  - `plot_training.py` — tensorboard curves → PNG
-  - `notify.py` — progress posts to Discord (webhook in gitignored `.discord_webhook`)
-
-## Cluster notes (WPI Turing)
-
-- GPU nodes have no libglvnd `libEGL.so.1` → MuJoCo renders with OSMesa
-  (`MUJOCO_GL=osmesa`, libs from `/scratch/$USER/envs/osmesa`). With osmesa, PyOpenGL must
-  be imported before mujoco — `tools/gl_run.py` does that.
-- GVHMR env uses torch 2.3+cu121 → run it on L40S/A100/H100, not the Blackwell RTX Pro 6000.
-- mjlab uses torch 2.14+cu130 (driver 595 on the nodes is fine).
-
-## Stage 1 result
-
-`data/retarget/kick_side_f6-92_static_75fps.csv` — 87 frames, 1.16 s real time, Unitree CSV
-convention (xyz, quat xyzw, 29 joints) for `slurm/stage0_track.sbatch` with `CSV_FPS=75`.
-Run-up on the ground, takeoff frame 40, kick (foot highest) frame 64; clip ends mid-fall.
-Physics-root numbers: takeoff COM vz 3.15 m/s, COM apex gain 0.51 m, horizontal 1.8 m/s —
-human-athletic, likely beyond G1; expect to need a gentler variant (shorter `--airtime`).
-
-## Gotchas found so far
-
-- **The kick_side shot is a ~3x slow-motion replay.** Live broadcast (16.9→17.22 s): takeoff→ball
-  contact 0.32 s, airtime ~0.8 s; the replay takes ~21 frames takeoff→contact. Treated as 75 fps.
-  At 25 fps the motion would need ~1.8 s of hang time.
-- **Height drift:** GVHMR (static-camera mode on a moving camera) drifts ~0.9 m downward over the
-  clip. `retarget_gvhmr.py --physics-root` rebuilds the root: lowest point on the ground during the
-  run-up, ballistic COM in flight (gravity + live-measured airtime). Joint angles untouched.
-- **Moving camera:** kick_side is a moving, zooming camera (likely cable cam); GVHMR's SimpleVO crashes and
-  rotation-only VO (`tools/broadcast_vo.py`) doesn't fit, so GVHMR runs in static-camera mode.
-- **SMPL not needed:** `tools/gvhmr_demo.py` renders GVHMR's videos with the SMPL-X mesh when
-  SMPL_NEUTRAL.pkl is absent (the model itself only needs SMPL-X).
-- GVHMR's demo relabels every input as 30 fps; frames map 1:1, so the true motion rate is set
-  only at retarget time (`--fps`, 75 for kick_side).
-- GVHMR keeps the *longest* person track; in this clip that need not be Ronaldo, so his
-  boxes are selected explicitly.
-
-## Results log (2026-10-15)
-
-| Run | Motion airtime | Init | Success | r-MPKPE | Ball strikes | Ball → goal |
+| Run | Reference airtime | Initialised from | Success | Body error¹ | Ball strikes | Ball → goal |
 |---|---|---|---|---|---|---|
-| dance1_subject2 (stage 0) | – | scratch | 99.6% | 3.3 cm | – | – |
-| kick A | 0.8 s | scratch | 0% | – | – | – |
-| kick B | 0.6 s | scratch | 79% | 12.9 cm | – | – |
-| kick 0.7 | 0.7 s | kick B | 88.7% | 12.9 cm | – | – |
-| kick 0.8 ft | 0.8 s | kick 0.7 | 87.9% | 13.8 cm | – | – |
-| ball run 1 (contact reward) | 0.6 s | kick B widened | 68% | 13.1 cm | 19.5% | 1.25 m/s |
-| ball run 2 (+ proximity reward) | 0.6 s | ball run 1 | 79% | 13.4 cm | 90.6% | 6.6 m/s |
+| LAFAN1 dance (pipeline check) | – | scratch | 99.6% | 3.3 cm | – | – |
+| Kick, real jump | 0.8 s | scratch | 0% | – | – | – |
+| Kick, curriculum step 1 | 0.6 s | scratch | 79.3% | 12.9 cm | – | – |
+| Kick, curriculum step 2 | 0.7 s | step 1 | 88.7% | 12.9 cm | – | – |
+| **Kick, real jump** | **0.8 s** | step 2 | **87.9%** | 13.8 cm | – | – |
+| Ball, contact reward | 0.6 s | step 1 + ball inputs | 68.0% | 13.1 cm | 19.5% | 1.25 m/s |
+| **Ball, + proximity reward** | 0.6 s | previous | 79.3% | 13.4 cm | **90.6%** | **6.65 m/s** |
 
-Success = 10 s episode without early termination (~8 kick cycles); ball strikes = episodes with a
-kicking-foot/ball contact inside the strike window; ball → goal = mean of max ball speed toward goal.
+<sub>256 evaluation episodes of 10 s each (~8 kick cycles). Success = no early termination.
+¹ Root-relative mean per-body position error. Ball strikes = episodes with a kicking-foot/ball
+contact inside the strike window. Ball → goal = mean of the max ball speed toward the goal.</sub>
+
+## Engineering challenges solved
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/fig_physics_root_dark.png">
+  <img src="docs/media/fig_physics_root_light.png" alt="Pelvis height over time: the monocular estimate drifts from 1.35 m to 0.4 m; the physics-consistent root keeps the run-up on the ground and follows a gravity arc after takeoff" width="100%">
+</picture>
+
+- **The replay is in slow motion.** Timing the same moments on the live broadcast (takeoff →
+  ball contact 0.32 s, airtime ≈ 0.8 s) showed the replay is ~3× slow motion, so the motion is
+  treated as 75 fps. At face value (25 fps) the robot would need 1.8 s of hang time.
+- **Monocular height drift.** The broadcast camera moves and zooms (likely a cable cam), so GVHMR's
+  visual odometry fails and a rotation-only bundle adjustment ([`tools/broadcast_vo.py`](tools/broadcast_vo.py))
+  doesn't fit either. The reconstruction is run camera-static and the root is rebuilt from physics:
+  the lowest point on the ground through the run-up, and the centre of mass on a ballistic arc
+  (gravity + measured airtime) in flight. Joint angles are untouched.
+- **An unreachable jump.** The real kick needs a 0.51 m centre-of-mass jump at 3.15 m/s takeoff.
+  Trained directly, the policy plateaus at 2.5 s episodes; an airtime curriculum with warm starts
+  reaches 87.9% success.
+- **Sparse contact reward.** Rewarding only an exact foot–ball touch left the policy in near
+  misses (19.5%). A dense Gaussian foot–ball proximity term around the strike raised it to 90.6%.
+- **Warm-starting with new inputs.** Ball observations are appended to the policy input; the
+  first layer, normaliser and Adam moments are widened with zeros ([`tools/expand_checkpoint.py`](tools/expand_checkpoint.py)),
+  so the kick policy keeps its behaviour while learning to use the ball.
+- **Headless cluster rendering.** GPU nodes lack an EGL loader. MuJoCo renders through OSMesa,
+  with a careful library load order (torch/Triton's LLVM vs Mesa's LLVM, libstdc++ versions);
+  see [`tools/gl_run.py`](tools/gl_run.py).
+
+## Repository layout
+
+```
+src/g1kick/            mjlab task "G1-Kick-Ball-Flat": ball entity, cross-launching motion command, kick rewards
+tools/
+  select_track.py      YOLO+ByteTrack detection, pick one player's track -> GVHMR boxes
+  gvhmr_demo.py        GVHMR runner (SMPL-X-only rendering fallback)
+  broadcast_vo.py      rotating/zooming-camera bundle adjustment (rotation-only VO)
+  retarget_gvhmr.py    GMR retarget at the true frame rate + physics-consistent root
+  csv_to_npz_local.py  mjlab motion conversion, local (no WandB)
+  expand_checkpoint.py widen a policy's inputs for new observations
+  eval_render_local.py headless evaluation metrics + video
+  make_readme_*.py     the figures and GIFs on this page
+slurm/                 cluster jobs: stage1_gvhmr.sbatch (video -> robot motion), stage0_track.sbatch (train/eval)
+setup/                 pinned third-party installs, body-model linking
+data/retarget/         the retargeted kick (Unitree CSV: xyz, quat xyzw, 29 joints) + stats
+```
+
+## Reproduce
+
+```bash
+bash setup/install.sh                                # GVHMR, GMR, mjlab at pinned commits (+ envs)
+bash setup/link_body_models.sh <dir with models_smplx_v1_1.zip>   # SMPL-X licence required
+sbatch slurm/stage1_gvhmr.sbatch                     # clip -> 3D human -> G1 motion (+ side-by-side video)
+# motion tracking, airtime curriculum
+STAGE=2 MOTION=kick_air06 CSV=data/retarget/kick_side_f6-92_static_75fps_air06.csv CSV_FPS=75 \
+  ITERS=10000 sbatch slurm/stage0_track.sbatch
+STAGE=2 MOTION=kick_air07 CSV=data/retarget/kick_side_f6-92_static_75fps_air07.csv CSV_FPS=75 \
+  ITERS=5000 RESUME_RUN=<air06 run> RESUME_CKPT=<last model_*.pt> sbatch slurm/stage0_track.sbatch
+# ball task (warm start: widen the kick policy's inputs first)
+python tools/expand_checkpoint.py --src <kick model.pt> --dst logs/rsl_rl/g1_kick_ball/warmstart/model.pt \
+  --actor-extra 3:3.0 3:6.0 --critic-extra 3:3.0 3:6.0 1:0.5
+STAGE=3 TASK=G1-Kick-Ball-Flat EXP=g1_kick_ball MOTION=kick_air06 CSV=... CSV_FPS=75 ITERS=5000 \
+  RESUME_RUN=warmstart RESUME_CKPT=model.pt sbatch slurm/stage0_track.sbatch
+```
+
+Written for a SLURM cluster (WPI Turing): MuJoCo renders with OSMesa
+(`slurm/env_mjlab.sh`); the GVHMR env (torch 2.3 + cu121) needs a pre-Blackwell GPU (L40S/A100/H100).
+
+## Roadmap
+
+- [x] Video → 3D human → G1 motion, physically consistent
+- [x] Motion-tracking policy at the real airtime (curriculum)
+- [x] Crossed ball + overhead strike (0.6 s airtime)
+- [ ] Ball task at the real 0.8 s airtime (curriculum in progress)
+- [ ] Goal frame + scoring metric; landing from the close-up angle
+- [ ] The full move: Ronaldo → Vázquez → Carvajal's cross → bicycle kick → Juventus fans applauding
+
+## Credits
+
+Built on [GVHMR](https://github.com/zju3dv/GVHMR) (Shen et al., SIGGRAPH Asia 2024),
+[GMR](https://github.com/YanjieZe/GMR) (Ze et al.), [mjlab](https://github.com/mujocolab/mjlab)
+(Zakka et al.) and [BeyondMimic](https://beyondmimic.github.io/) (Liao et al.), with
+[MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp) and
+[rsl_rl](https://github.com/leggedrobotics/rsl_rl). SMPL-X body models are used under their
+licence and are not redistributed. Broadcast frames in `docs/media/hero.gif` are from UEFA's
+public "overhead kick from all angles" video, shown in reduced form for research commentary;
+the source video is not redistributed.
