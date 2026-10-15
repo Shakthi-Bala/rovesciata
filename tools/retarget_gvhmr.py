@@ -74,7 +74,8 @@ def physics_root(model, qpos, fps, takeoff=None, airtime=0.8, land_com_z=0.2,
       ground (smoothed);
     flight (takeoff, end]: centre of mass follows a ballistic arc that leaves the ground at
       takeoff and comes down to land_com_z after `airtime` seconds; horizontal COM velocity is
-      constant (least-squares line through the reconstructed COM).
+      constant (least-squares line through the reconstructed COM); frames whose lowest point
+      would go below the floor are lifted onto it (landing contact).
   Monocular reconstruction (esp. GVHMR in static-camera mode on a moving camera) drifts in
   height; a free-flying body has no such freedom, so this removes the drift where physics
   pins it down. airtime / takeoff_to_contact come from timing the live broadcast.
@@ -108,7 +109,17 @@ def physics_root(model, qpos, fps, takeoff=None, airtime=0.8, land_com_z=0.2,
     xy = com[takeoff:, :2] - com[takeoff, :2]
     vel = (ts[:, None] * xy).sum(0) / (ts**2).sum()
     out[takeoff + 1:, :2] += (com[takeoff, :2] + vel * ts[1:, None]) - com[takeoff + 1:, :2]
+  # landing: once the arc brings the body down, the floor holds it (no penetration)
+  landed = []
+  for t_ in range(takeoff + 1, T):
+    data.qpos[:] = out[t_]
+    mujoco.mj_forward(model, data)
+    lo = lowest_collision_point(model, data)
+    if lo < 0:
+      out[t_, 2] -= lo
+      landed.append(t_)
   info = {"takeoff_frame": int(takeoff), "kick_frame": int(kick), "takeoff_com_vz": float(v0),
+          "first_ground_contact_after_takeoff": landed[0] if landed else None,
           "com_apex_gain_m": float(max(v0, 0) ** 2 / (2 * g)),
           "com_horizontal_speed": float(np.linalg.norm(vel) * fps) if T - takeoff > 3 else None}
   return out, info

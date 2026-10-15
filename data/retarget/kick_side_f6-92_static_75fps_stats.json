@@ -6,12 +6,12 @@
  "ground_shift_m": 0.0,
  "yaw_drift_removed_deg": 0.0,
  "pelvis_z_min_max": [
-  0.6866820524482165,
-  1.2528168706169454
+  0.6866819792320271,
+  1.252816857753088
  ],
- "lowest_foot_z_max": 1.225991113410776,
+ "lowest_foot_z_max": 1.225991150440538,
  "frames_both_feet_above_10cm": 53,
- "lowest_point_min_m": -0.007775718771188346,
+ "lowest_point_min_m": -0.0077757743564888125,
  "joint_limit_hits": {
   "left_ankle_roll_joint": 18,
   "right_ankle_roll_joint": 11,
@@ -20,8 +20,9 @@
  "physics_root": {
   "takeoff_frame": 40,
   "kick_frame": 64,
-  "takeoff_com_vz": 3.1497420396142384,
-  "com_apex_gain_m": 0.5056511170292183,
-  "com_horizontal_speed": 1.8010004652903868
+  "takeoff_com_vz": 3.1497420494032378,
+  "first_ground_contact_after_takeoff": null,
+  "com_apex_gain_m": 0.5056511201722175,
+  "com_horizontal_speed": 1.8010004693047226
  }
 }

@@ -33,6 +33,32 @@ if os.environ.get("MUJOCO_GL", "").lower() == "osmesa":
     ctypes.CDLL(os.environ["OSMESA_LIB"], mode=ctypes.RTLD_GLOBAL)
   import OpenGL.GL  # noqa: F401  (must precede `import mujoco`)
 
+
+
+def _retry_tensorboard_writes():
+  """The Ceph home/scratch filesystems occasionally return EAGAIN (BlockingIOError) on
+  append; tensorboard's writer doesn't retry, which killed a 3 h run at iter 14950/15000."""
+  try:
+    from tensorboard.compat.tensorflow_stub.io import gfile
+  except ImportError:
+    return
+  import time
+
+  orig = gfile.LocalFileSystem._write
+
+  def _write(self, *args, **kwargs):
+    for attempt in range(20):
+      try:
+        return orig(self, *args, **kwargs)
+      except BlockingIOError:
+        time.sleep(0.5 * (attempt + 1))
+    return orig(self, *args, **kwargs)
+
+  gfile.LocalFileSystem._write = _write
+
+
+_retry_tensorboard_writes()
+
 if len(sys.argv) < 2:
   sys.exit(__doc__)
 if sys.argv[1] == "-m":

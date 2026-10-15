@@ -6,6 +6,7 @@
 #   MOTION=jumps1_subject1 sbatch slurm/stage0_track.sbatch
 #   CSV=data/retarget/ronaldo_kick.csv MOTION=ronaldo_kick sbatch slurm/stage0_track.sbatch
 #   ITERS=50 sbatch slurm/stage0_track.sbatch                          # smoke test
+#   RUN_DIR=logs/rsl_rl/g1_tracking/<run> sbatch slurm/stage0_track.sbatch   # eval only
 #
 #SBATCH -J s0_track
 #SBATCH -p short
@@ -34,7 +35,7 @@ GPU=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
 echo "GPU: $GPU"
 notify() { python3 tools/notify.py "$@" || true; }
 LOG=logs/slurm/${SLURM_JOB_NAME:-s0}_${SLURM_JOB_ID:-x}.out
-trap 'notify --color red --title "❌ Stage 0 job failed: $RUN_NAME" "Line $LINENO. Last log lines:
+trap 'notify --color red --title "❌ Stage ${STAGE:-0} job failed: $RUN_NAME" "Line $LINENO. Last log lines:
 \`\`\`
 $(grep -vE "Processing frames|it/s" "$LOG" 2>/dev/null | tail -6 | cut -c1-180)
 \`\`\`"' ERR
@@ -47,7 +48,8 @@ if [[ ! -f $NPZ || $CSV -nt $NPZ ]]; then
     --input-fps "$CSV_FPS" "${RENDER[@]}"
 fi
 
-notify --title "▶️ Stage 0 training started: $RUN_NAME" "motion=$MOTION, iters=$ITERS, envs=$NUM_ENVS, GPU=$GPU"
+if [[ -z ${RUN_DIR:-} ]]; then
+notify --title "▶️ Stage ${STAGE:-0} training started: $RUN_NAME" "motion=$MOTION, iters=$ITERS, envs=$NUM_ENVS, GPU=$GPU"
 # hourly progress curves to Discord while training runs
 (
   sleep 600
@@ -71,6 +73,7 @@ $MJPY -m mjlab.scripts.train $TASK \
 
 kill $PROGRESS_PID 2>/dev/null || true
 RUN_DIR=$(ls -dt logs/rsl_rl/g1_tracking/*_"$RUN_NAME" | head -1)
+fi
 CKPT=$(ls "$RUN_DIR"/model_*.pt | sort -t_ -k2 -n | tail -1)
 echo "[stage0] run dir: $RUN_DIR  checkpoint: $CKPT"
 
@@ -79,5 +82,5 @@ $MJPY tools/eval_render_local.py --checkpoint-file "$CKPT" --motion-file "$NPZ" 
 
 EVAL=outputs/eval/$(basename "$RUN_DIR")
 third_party/mjlab/.venv/bin/python tools/plot_training.py --run-dir "$RUN_DIR" --out "$EVAL/training_curves.png"
-notify --color green --title "✅ Stage 0 done: $RUN_NAME" "$(python3 -c "import json;m=json.load(open('$EVAL/metrics.json'));print('\n'.join(f'{k}: {v:.4g}' if isinstance(v,float) else f'{k}: {v}' for k,v in m.items()))")" \
+notify --color green --title "✅ Stage ${STAGE:-0} done: $RUN_NAME" "$(python3 -c "import json;m=json.load(open('$EVAL/metrics.json'));print('\n'.join(f'{k}: {v:.4g}' if isinstance(v,float) else f'{k}: {v}' for k,v in m.items()))")" \
   "$EVAL/training_curves.png" "$EVAL/rollout.mp4"
