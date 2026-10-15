@@ -30,13 +30,16 @@ IDS=${IDS:-6}            # Ronaldo = track 6 in kick_side (see outputs/track/kic
 START=${START:-6}        # first frame with him fully in view
 END=${END:-92}
 F_MM=${F_MM:-}           # empty = GVHMR default intrinsics
-TAG=${TAG:-default}
+STATIC=${STATIC:-1}      # kick_side is a moving camera (cable cam?): rotation-only VO is invalid,
+                         # so assume static; camera turning then shows up as root-yaw drift,
+                         # which retarget_gvhmr.py can remove (--fix-heading)
+TAG=${TAG:-$([[ $STATIC == 1 ]] && echo static || echo vo)}
 NAME=${CLIP}_f${START}-${END}_${TAG}
 PY=/scratch/$USER/envs/gvhmr/bin/python
 FF=${FF:-$HOME/miniconda3/envs/cv/bin/ffmpeg}
 OUT=$ROOT/outputs/gvhmr
 LOG=logs/slurm/${SLURM_JOB_NAME:-s1}_${SLURM_JOB_ID:-x}.out
-notify() { python3 tools/notify.py "$@" || true; }
+notify() { python3 "$ROOT/tools/notify.py" "$@" || true; }
 trap 'notify --color red --title "❌ Stage 1 (GVHMR) failed: $NAME" "Line $LINENO. Last log lines:
 \`\`\`
 $(grep -vE "it/s|%\|" "$LOG" 2>/dev/null | tail -6 | cut -c1-180)
@@ -60,6 +63,7 @@ $PY tools/select_track.py select --out $TRK --ids "$IDS" --start "$START" --end 
 cp -n "$TRIM" "$OUT/$NAME.mp4" 2>/dev/null || true
 cd third_party/GVHMR
 ARGS=(--video "$OUT/$NAME.mp4" --output_root "$OUT" --verbose ${F_MM:+--f_mm $F_MM})
+[[ $STATIC == 1 ]] && ARGS+=(-s)
 if [[ -n ${PREPROCESS_ONLY:-} ]]; then
   $PY - "${ARGS[@]}" <<'PYEOF'
 import sys
@@ -83,6 +87,23 @@ $PY tools/demo/demo.py "${ARGS[@]}"
 cd "$ROOT"
 
 R=$OUT/$NAME
-notify --color green --title "✅ Stage 1 GVHMR done: $NAME" \
-  "SMPL-X motion extracted ($((END-START+1)) frames @25 fps). Results: outputs/gvhmr/$NAME/hmr4d_results.pt. Video: in-camera overlay | world view." \
-  "$R/${NAME}_3_incam_global_horiz.mp4"
+# GVHMR's videos can exceed Discord's 10 MB limit -> small preview
+$FF -loglevel error -y -i "$R/${NAME}_3_incam_global_horiz.mp4" -vf scale=1280:-2 -c:v libx264 -crf 28 \
+  "$R/preview_incam_global.mp4" || true
+notify --color green --title "✅ Stage 1a GVHMR done: $NAME" \
+  "SMPL-X motion extracted ($((END-START+1)) frames @25 fps) -> outputs/gvhmr/$NAME/hmr4d_results.pt. Video: in-camera overlay | world view." \
+  "$R/preview_incam_global.mp4"
+
+# Stage 1b: retarget to G1 with GMR (CPU), headless render, side-by-side with the clip
+RT=data/retarget/$NAME
+MUJOCO_GL=osmesa OSMESA_LIB=/scratch/$USER/envs/osmesa/lib/libOSMesa.so.8 \
+  /scratch/$USER/envs/gmr/bin/python tools/retarget_gvhmr.py --gvhmr-pred "$R/hmr4d_results.pt" \
+  --fps 25 --out "$RT" ${FIX_HEADING:+--fix-heading}
+$FF -loglevel error -y -i "$OUT/$NAME.mp4" -i "$RT.mp4" -filter_complex \
+  "[0:v]scale=-2:480[a];[1:v]scale=-2:480[b];[a][b]hstack=inputs=2" -c:v libx264 -crf 26 \
+  "${RT}_side_by_side.mp4"
+notify --color green --title "🤖 Stage 1b retarget done: $NAME" \
+  "G1 motion (GMR) -> $RT.csv (mjlab input). Stats:
+\`\`\`
+$(python3 -c "import json;d=json.load(open('${RT}_stats.json'));print('\n'.join(f'{k}: {v}' for k,v in d.items()))" | cut -c1-150)
+\`\`\`" "${RT}_side_by_side.mp4"

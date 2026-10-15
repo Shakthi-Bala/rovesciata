@@ -47,6 +47,28 @@ from general_motion_retargeting.utils.smpl import (  # noqa: E402
 FOOT_BODIES = ("left_ankle_roll_link", "right_ankle_roll_link")
 
 
+def remove_yaw_trend(qpos, frames=None):
+  """Remove a linear trend from the root heading (world yaw), e.g. drift caused by running
+  GVHMR with a static-camera assumption on a turning camera. Root velocities are rotated by
+  the same correction and re-integrated so the path bends back too. Joint angles unchanged.
+  frames: optional (lo, hi) range used to fit the trend (default: whole clip)."""
+  from scipy.spatial.transform import Rotation as Rot
+
+  rot = Rot.from_quat(qpos[:, [4, 5, 6, 3]])  # wxyz -> xyzw
+  yaw = np.unwrap(rot.as_euler("ZYX")[:, 0])
+  t = np.arange(len(qpos))
+  lo, hi = frames or (0, len(qpos) - 1)
+  slope = np.polyfit(t[lo:hi + 1], yaw[lo:hi + 1], 1)[0]
+  corr = -slope * (t - t[0])
+  Rc = Rot.from_euler("z", corr)
+  out = qpos.copy()
+  out[:, [4, 5, 6, 3]] = (Rc * rot).as_quat()
+  vel = np.diff(qpos[:, :3], axis=0)
+  vel = Rc[:-1].apply(vel)
+  out[1:, :3] = qpos[0, :3] + np.cumsum(vel, axis=0)
+  return out, float(np.degrees(slope * (len(qpos) - 1)))
+
+
 def render(model, qpos_seq, fps, path, width=640, height=480):
   import imageio
 
@@ -73,6 +95,8 @@ def main():
   ap.add_argument("--out", required=True, help="output prefix")
   ap.add_argument("--ground-clearance", type=float, default=0.0,
                   help="lowest robot geom over the whole motion is placed at this height")
+  ap.add_argument("--fix-heading", action="store_true", help="remove linear root-yaw drift")
+  ap.add_argument("--heading-fit-frames", help="lo,hi frame range for the yaw trend fit")
   ap.add_argument("--no-render", action="store_true")
   a = ap.parse_args()
 
@@ -86,6 +110,11 @@ def main():
 
   retarget = GMR(actual_human_height=height, src_human="smplx", tgt_robot=a.robot)
   qpos = np.stack([retarget.retarget(f).copy() for f in frames])  # (T, 7+29), quat wxyz
+  yaw_removed = 0.0
+  if a.fix_heading:
+    rng = tuple(int(v) for v in a.heading_fit_frames.split(",")) if a.heading_fit_frames else None
+    qpos, yaw_removed = remove_yaw_trend(qpos, rng)
+    print(f"[retarget] removed {yaw_removed:.1f} deg of linear heading drift")
 
   # Ground: shift so the lowest geom point over the motion sits at the clearance height.
   model = mujoco.MjModel.from_xml_path(str(ROBOT_XML_DICT[a.robot]))
@@ -109,7 +138,7 @@ def main():
   names = [model.joint(i).name for i in range(1, model.njnt)]
   stats = {
     "frames": len(qpos), "fps": fps, "duration_s": len(qpos) / fps,
-    "human_height_est_m": float(height), "ground_shift_m": shift,
+    "human_height_est_m": float(height), "ground_shift_m": shift, "yaw_drift_removed_deg": yaw_removed,
     "pelvis_z_min_max": [float(pelvis_z.min()), float(pelvis_z.max())],
     "lowest_foot_z_max": float(foot_z.max()),
     "frames_both_feet_above_10cm": int((foot_z > 0.10).sum()),
