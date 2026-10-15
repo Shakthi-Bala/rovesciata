@@ -15,8 +15,9 @@ clone zju3dv/GVHMR   ee960bb6e2ea2d381aa97f08e9b71ef320b624b1 GVHMR
 clone YanjieZe/GMR   bb1bbe40774794fceb2a7c579a3464a28e68c844 GMR
 clone mujocolab/mjlab 45b1e263ec1c3c0d2c3211b458135d80bb7030df mjlab
 
-# mjlab (uv venv in third_party/mjlab/.venv; torch cu130)
-(cd third_party/mjlab && ~/.local/bin/uv sync)
+# mjlab (uv venv in third_party/mjlab/.venv; torch cu130). --managed-python is required:
+# on miniconda's python, torch loads miniconda's old libstdc++ and OSMesa's LLVM can't load.
+(cd third_party/mjlab && ~/.local/bin/uv sync --managed-python)
 
 # GVHMR (torch 2.3 cu121 -> run on L40S/A100/H100, not Blackwell)
 conda create -y -p $ENVS/gvhmr python=3.10
