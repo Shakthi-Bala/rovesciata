@@ -1,0 +1,163 @@
+"""Headless evaluation + video for an mjlab tracking policy, using local files only.
+
+mjlab's play.py always opens a viewer and its tracking evaluate.py pulls the motion and
+checkpoint from WandB. This script takes a local checkpoint + motion NPZ, runs every env
+from the start of the motion, reports the same metrics as mjlab's evaluate.py, and renders
+env 0 to an mp4.
+
+  third_party/mjlab/.venv/bin/python tools/eval_render_local.py \
+      --checkpoint-file logs/rsl_rl/g1_tracking/<run>/model_<N>.pt \
+      --motion-file data/motions/dance1_subject2.npz --output-dir outputs/eval/<name>
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict
+from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
+
+os.environ.setdefault("MUJOCO_GL", "egl")
+
+import mediapy
+import torch
+import tyro
+
+from mjlab.envs import ManagerBasedRlEnv
+from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
+from mjlab.tasks.registry import load_env_cfg, load_rl_cfg, load_runner_cls
+from mjlab.tasks.tracking.mdp import MotionCommandCfg
+from mjlab.tasks.tracking.mdp.commands import MotionCommand
+from mjlab.tasks.tracking.mdp.metrics import (
+  compute_ee_orientation_error,
+  compute_ee_position_error,
+  compute_joint_velocity_error,
+  compute_mpkpe,
+  compute_root_relative_mpkpe,
+)
+from mjlab.utils.torch import configure_torch_backends
+
+
+def main(
+  checkpoint_file: str,
+  motion_file: str,
+  output_dir: str,
+  task: str = "Mjlab-Tracking-Flat-Unitree-G1",
+  num_envs: int = 256,
+  device: str = "cuda:0",
+  video_width: int = 960,
+  video_height: int = 540,
+  no_terminations: bool = False,
+):
+  """Evaluate a tracking checkpoint from the motion start and render env 0.
+
+  Args:
+    checkpoint_file: rsl_rl checkpoint (model_<iter>.pt).
+    motion_file: mjlab motion NPZ the policy was trained on.
+    output_dir: Where metrics.json and rollout.mp4 are written.
+    task: mjlab task id.
+    num_envs: Parallel episodes for the metrics.
+    device: Torch/Warp device.
+    video_width: Render width.
+    video_height: Render height.
+    no_terminations: Disable early termination (to watch a policy that falls).
+  """
+  configure_torch_backends()
+  out = Path(output_dir)
+  out.mkdir(parents=True, exist_ok=True)
+
+  env_cfg = load_env_cfg(task, play=False)
+  agent_cfg = load_rl_cfg(task)
+  motion_cmd = env_cfg.commands["motion"]
+  assert isinstance(motion_cmd, MotionCommandCfg)
+  motion_cmd.motion_file = str(Path(motion_file).resolve())
+  # Same evaluation protocol as mjlab's evaluate.py.
+  motion_cmd.sampling_mode = "start"
+  env_cfg.observations["actor"].enable_corruption = True
+  env_cfg.events.pop("push_robot", None)
+  env_cfg.scene.num_envs = num_envs
+  env_cfg.viewer.width = video_width
+  env_cfg.viewer.height = video_height
+  ee_body_names = env_cfg.terminations["ee_body_pos"].params["body_names"]
+  if no_terminations:
+    env_cfg.terminations = {k: v for k, v in env_cfg.terminations.items() if k == "time_out"}
+
+  env = ManagerBasedRlEnv(cfg=env_cfg, device=device, render_mode="rgb_array")
+  vec_env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
+
+  runner_cls = load_runner_cls(task) or MjlabOnPolicyRunner
+  runner = runner_cls(vec_env, asdict(agent_cfg), device=device)
+  runner.load(checkpoint_file, load_cfg={"actor": True}, strict=True, map_location=device)
+  policy = runner.get_inference_policy(device=device)
+
+  command = cast(MotionCommand, env.command_manager.get_term("motion"))
+  acc: dict[str, list[torch.Tensor]] = {
+    k: [] for k in ("mpkpe", "r_mpkpe", "joint_vel_error", "ee_pos_error", "ee_ori_error")
+  }
+  actives: list[torch.Tensor] = []
+  done_envs = torch.zeros(num_envs, dtype=torch.bool, device=device)
+  success = torch.zeros(num_envs, dtype=torch.bool, device=device)
+  env0_done = False
+  frames = [env.render()]
+
+  obs = vec_env.get_observations()
+  while not done_envs.all():
+    ref = SimpleNamespace(
+      num_envs=command.num_envs,
+      device=command.device,
+      cfg=command.cfg,
+      body_pos_w=command.body_pos_w.clone(),
+      body_pos_relative_w=command.body_pos_relative_w.clone(),
+      body_quat_relative_w=command.body_quat_relative_w.clone(),
+      joint_vel=command.joint_vel.clone(),
+    )
+    with torch.no_grad():
+      obs, _, dones, _ = vec_env.step(policy(obs))
+    ref.robot_body_pos_w = command.robot_body_pos_w
+    ref.robot_body_quat_w = command.robot_body_quat_w
+    ref.robot_joint_vel = command.robot_joint_vel
+    r = cast(MotionCommand, ref)
+
+    active = ~done_envs
+    actives.append(active.float())
+    acc["mpkpe"].append(torch.where(active, compute_mpkpe(r), 0.0))
+    acc["r_mpkpe"].append(torch.where(active, compute_root_relative_mpkpe(r), 0.0))
+    acc["joint_vel_error"].append(torch.where(active, compute_joint_velocity_error(r), 0.0))
+    acc["ee_pos_error"].append(
+      torch.where(active, compute_ee_position_error(r, ee_body_names), 0.0)
+    )
+    acc["ee_ori_error"].append(
+      torch.where(active, compute_ee_orientation_error(r, ee_body_names), 0.0)
+    )
+
+    terminated = env.termination_manager.terminated
+    truncated = env.termination_manager.time_outs
+    newly_done = dones.bool() & ~done_envs
+    success |= newly_done & truncated & ~terminated
+    done_envs |= newly_done
+
+    if not env0_done:
+      if bool(newly_done[0]):
+        env0_done = True  # don't render the post-reset frame
+      else:
+        frames.append(env.render())
+
+  steps = torch.stack(actives).sum(0).clamp(min=1)
+  metrics = {k: (torch.stack(v).sum(0) / steps).mean().item() for k, v in acc.items()}
+  metrics = {"success_rate": success.float().mean().item(), **metrics}
+  metrics["env0_success"] = bool(success[0])
+  metrics["env0_frames"] = len(frames)
+
+  fps = round(1.0 / env.step_dt)
+  mediapy.write_video(out / "rollout.mp4", frames, fps=fps)
+  (out / "metrics.json").write_text(json.dumps(metrics, indent=2))
+  for k, v in metrics.items():
+    print(f"  {k}: {v}")
+  print(f"[eval_render_local] wrote {out/'rollout.mp4'} and {out/'metrics.json'}")
+  vec_env.close()
+
+
+if __name__ == "__main__":
+  tyro.cli(main)

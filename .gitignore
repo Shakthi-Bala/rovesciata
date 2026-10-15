@@ -1,0 +1,38 @@
+# Third-party repos, envs, checkpoints (re-created by setup/install.sh)
+third_party/
+.venv/
+envs/
+
+# Data and generated artifacts (large / re-downloadable / regenerable)
+data/videos/
+data/lafan1_g1/
+data/motions/
+data/body_models/
+outputs/
+logs/
+wandb/
+*.pt
+*.pth
+*.ckpt
+*.npz
+*.pkl
+*.mp4
+*.m4a
+*.webm
+
+# Python / editor
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
+
+# Secrets
+.netrc
+*.token
+cookies.txt
+
+# Discord webhook URL (secret)
+.discord_webhook
