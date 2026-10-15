@@ -71,8 +71,7 @@ human-athletic, likely beyond G1; expect to need a gentler variant (shorter `--a
   rotation-only VO (`tools/broadcast_vo.py`) doesn't fit, so GVHMR runs in static-camera mode.
 - **SMPL not needed:** `tools/gvhmr_demo.py` renders GVHMR's videos with the SMPL-X mesh when
   SMPL_NEUTRAL.pkl is absent (the model itself only needs SMPL-X).
-
-- GVHMR's demo re-encodes input at a hardcoded 30 fps; our clip is 25 fps, so its output is
-  treated as 25 fps downstream (otherwise the kick plays 1.2× fast).
+- GVHMR's demo relabels every input as 30 fps; frames map 1:1, so the true motion rate is set
+  only at retarget time (`--fps`, 75 for kick_side).
 - GVHMR keeps the *longest* person track; in this clip that need not be Ronaldo, so his
   boxes are selected explicitly.
