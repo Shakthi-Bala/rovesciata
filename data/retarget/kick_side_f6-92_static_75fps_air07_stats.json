@@ -1,0 +1,28 @@
+{
+ "frames": 87,
+ "fps": 75.0,
+ "duration_s": 1.16,
+ "human_height_est_m": 1.6690993309020996,
+ "ground_shift_m": 0.0,
+ "yaw_drift_removed_deg": 0.0,
+ "pelvis_z_min_max": [
+  0.4051672259267254,
+  1.0799087490618478
+ ],
+ "lowest_foot_z_max": 0.8841528308968969,
+ "frames_both_feet_above_10cm": 53,
+ "lowest_point_min_m": -0.0077757743564888125,
+ "joint_limit_hits": {
+  "left_ankle_roll_joint": 18,
+  "right_ankle_roll_joint": 11,
+  "waist_pitch_joint": 14
+ },
+ "physics_root": {
+  "takeoff_frame": 40,
+  "kick_frame": 64,
+  "takeoff_com_vz": 2.548633770746557,
+  "first_ground_contact_after_takeoff": null,
+  "com_apex_gain_m": 0.33106697744086716,
+  "com_horizontal_speed": 1.8010004693047226
+ }
+}

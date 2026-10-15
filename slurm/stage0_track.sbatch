@@ -7,6 +7,8 @@
 #   CSV=data/retarget/ronaldo_kick.csv MOTION=ronaldo_kick sbatch slurm/stage0_track.sbatch
 #   ITERS=50 sbatch slurm/stage0_track.sbatch                          # smoke test
 #   RUN_DIR=logs/rsl_rl/g1_tracking/<run> sbatch slurm/stage0_track.sbatch   # eval only
+#   RESUME_RUN=<run dir name> RESUME_CKPT=model_9999.pt ...   # fine-tune from a checkpoint
+#                                                            # (ITERS = additional iterations)
 #
 #SBATCH -J s0_track
 #SBATCH -p short
@@ -69,7 +71,8 @@ $MJPY -m mjlab.scripts.train $TASK \
   --agent.max-iterations "$ITERS" \
   --agent.logger tensorboard \
   --agent.run-name "$RUN_NAME" \
-  --log-root logs/rsl_rl
+  --log-root logs/rsl_rl \
+  ${RESUME_RUN:+--agent.resume True --agent.load-run "$RESUME_RUN" --agent.load-checkpoint "${RESUME_CKPT:-model_.*.pt}"}
 
 kill $PROGRESS_PID 2>/dev/null || true
 RUN_DIR=$(ls -dt logs/rsl_rl/g1_tracking/*_"$RUN_NAME" | head -1)
