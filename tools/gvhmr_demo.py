@@ -11,6 +11,7 @@ Run from third_party/GVHMR (its config paths are relative), same args as demo.py
   python ../../tools/gvhmr_demo.py --video <clip.mp4> --output_root <dir> [-s] [--verbose]
 """
 
+import contextlib
 import sys
 from pathlib import Path
 
@@ -22,7 +23,15 @@ import demo  # noqa: E402
 
 SMPL_PKL = Path("inputs/checkpoints/body_models/smpl/SMPL_NEUTRAL.pkl")
 
-if not SMPL_PKL.exists():
+
+@contextlib.contextmanager
+def smplx_render_fallback():
+  """Only around the render calls: the model itself needs the real smplx2smpl map
+  (EnDecoder regresses COCO joints from SMPL vertices), so torch.load must stay intact
+  while the model is built/run."""
+  if SMPL_PKL.exists():
+    yield
+    return
   print(f"[gvhmr_demo] {SMPL_PKL} missing -> rendering with the SMPL-X mesh")
   _make_smplx, _load = demo.make_smplx, torch.load
   _smplx = _make_smplx("supermotion")
@@ -43,8 +52,12 @@ if not SMPL_PKL.exists():
       return jr[:22].float()
     return _load(path, *a, **kw)
 
-  demo.make_smplx = make_smplx
-  demo.torch.load = load
+  demo.make_smplx, torch.load = make_smplx, load
+  try:
+    yield
+  finally:
+    demo.make_smplx, torch.load = _make_smplx, _load
+
 
 cfg = demo.parse_args_to_cfg()
 paths = cfg.paths
@@ -57,7 +70,8 @@ if not Path(paths.hmr4d_results).exists():
   pred = demo.detach_to_cpu(model.predict(data, static_cam=cfg.static_cam))
   torch.save(pred, paths.hmr4d_results)
   print(f"[gvhmr_demo] saved {paths.hmr4d_results}")
-demo.render_incam(cfg)
-demo.render_global(cfg)
+with smplx_render_fallback():
+  demo.render_incam(cfg)
+  demo.render_global(cfg)
 if not Path(paths.incam_global_horiz_video).exists():
   demo.merge_videos_horizontal([paths.incam_video, paths.global_video], paths.incam_global_horiz_video)
