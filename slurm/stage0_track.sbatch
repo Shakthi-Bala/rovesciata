@@ -33,11 +33,18 @@ source slurm/env_mjlab.sh
 GPU=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
 echo "GPU: $GPU"
 notify() { python3 tools/notify.py "$@" || true; }
-trap 'notify --color red --title "❌ Stage 0 job failed: $RUN_NAME" "Exit at line $LINENO. Log: logs/slurm/${SLURM_JOB_NAME:-s0}_${SLURM_JOB_ID:-x}.out"' ERR
+LOG=logs/slurm/${SLURM_JOB_NAME:-s0}_${SLURM_JOB_ID:-x}.out
+trap 'notify --color red --title "❌ Stage 0 job failed: $RUN_NAME" "Line $LINENO. Last log lines:
+\`\`\`
+$(grep -vE "Processing frames|it/s" "$LOG" 2>/dev/null | tail -6 | cut -c1-180)
+\`\`\`"' ERR
 
+export LP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-8}   # OSMesa llvmpipe threads
 if [[ ! -f $NPZ || $CSV -nt $NPZ ]]; then
+  # OSMesa renders ~4 frames/s: only preview short motions (the kick), not 2-min LAFAN clips
+  RENDER=(); (( $(wc -l < "$CSV") <= 1500 )) && RENDER=(--render)
   $MJPY tools/csv_to_npz_local.py --input-file "$CSV" --output-file "$NPZ" \
-    --input-fps "$CSV_FPS" --render
+    --input-fps "$CSV_FPS" "${RENDER[@]}"
 fi
 
 notify --title "▶️ Stage 0 training started: $RUN_NAME" "motion=$MOTION, iters=$ITERS, envs=$NUM_ENVS, GPU=$GPU"
