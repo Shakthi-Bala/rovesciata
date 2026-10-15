@@ -72,7 +72,7 @@ def g1_kick_ball_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   old = cfg.commands["motion"]
   assert isinstance(old, MotionCommandCfg)
   fields = {k: getattr(old, k) for k in old.__dataclass_fields__}
-  cfg.commands["motion"] = mdp.KickBallMotionCommandCfg(**fields)
+  cfg.commands["motion"] = mdp.KickBallMotionCommandCfg(**fields, contact_window_s=0.15)
 
   # Observations: ball terms appended at the END (checkpoint widening relies on it).
   actor = cfg.observations["actor"].terms
@@ -89,6 +89,9 @@ def g1_kick_ball_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   # Kick rewards on top of the (unchanged) tracking rewards; tracking terms sum to ~6/step.
   cfg.rewards["kick_foot_contact"] = RewardTermCfg(
     func=mdp.kick_foot_contact, weight=5.0, params={"command_name": "motion"})
+  cfg.rewards["kick_foot_ball_proximity"] = RewardTermCfg(
+    func=mdp.kick_foot_ball_proximity, weight=2.0,
+    params={"command_name": "motion", "std": 0.15, "window_s": 0.2})
   cfg.rewards["ball_toward_goal"] = RewardTermCfg(
     func=mdp.ball_toward_goal, weight=3.0,
     params={"command_name": "motion", "target_speed": 12.0, "duration_s": 0.4})

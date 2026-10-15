@@ -182,6 +182,17 @@ def kick_foot_contact(env: ManagerBasedRlEnv, command_name: str) -> torch.Tensor
   return (cmd.foot_ball_contact() & cmd.in_contact_window()).float()
 
 
+def kick_foot_ball_proximity(env: ManagerBasedRlEnv, command_name: str, std: float,
+                             window_s: float) -> torch.Tensor:
+  """Dense shaping: exp(-d^2/std^2) of kicking-foot <-> ball-surface distance around the
+  strike. The contact reward alone only pays on an exact touch, so near misses taught nothing."""
+  cmd: KickBallMotionCommand = env.command_manager.get_term(command_name)
+  foot = cmd.robot.data.body_link_pos_w[:, cmd.kick_body_idx]
+  d = (torch.norm(cmd.ball.data.root_link_pos_w - foot, dim=-1) - cmd.cfg.ball_radius).clamp(min=0.0)
+  near = (cmd.motion_time() - cmd.t_contact).abs() <= window_s
+  return torch.where(near, torch.exp(-(d / std) ** 2), torch.zeros_like(d))
+
+
 def ball_toward_goal(env: ManagerBasedRlEnv, command_name: str, target_speed: float,
                      duration_s: float) -> torch.Tensor:
   """After a kick, reward ball speed toward the goal (behind the kicker), capped at target."""
