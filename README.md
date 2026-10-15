@@ -15,10 +15,10 @@ broadcast video ──GVHMR──▶ SMPL-X motion ──GMR──▶ G1 joint t
 
 | Stage | Goal | Status |
 |---|---|---|
-| 0 | Train BeyondMimic tracking on G1 with a provided LAFAN1 motion | training (pipeline verified) |
+| 0 | Train BeyondMimic tracking on G1 with a provided LAFAN1 motion | done: 99.6% success, r-MPKPE 3.3 cm |
 | 1 | Extract the kick from video (GVHMR), retarget (GMR), inspect in MuJoCo | done: `data/retarget/kick_side_f6-92_static_75fps.csv` |
-| 2 | Train a tracking policy on the kick (back/hand landing contacts allowed) | |
-| 3 | Add the ball; reward contact timing + shot direction | |
+| 2 | Train a tracking policy on the kick | done: real 0.8 s airtime 87.9% via curriculum 0.6→0.7→0.8 s (0% from scratch) |
+| 3 | Add the ball; reward contact timing + shot direction | in progress: 90.6% strikes, 6.6 m/s to goal at 0.6 s airtime; curriculum to 0.8 s running |
 | 4 | Full sequence (pass, cross, kick, crowd) | |
 
 ## Source footage
@@ -75,3 +75,18 @@ human-athletic, likely beyond G1; expect to need a gentler variant (shorter `--a
   only at retarget time (`--fps`, 75 for kick_side).
 - GVHMR keeps the *longest* person track; in this clip that need not be Ronaldo, so his
   boxes are selected explicitly.
+
+## Results log (2026-10-15)
+
+| Run | Motion airtime | Init | Success | r-MPKPE | Ball strikes | Ball → goal |
+|---|---|---|---|---|---|---|
+| dance1_subject2 (stage 0) | – | scratch | 99.6% | 3.3 cm | – | – |
+| kick A | 0.8 s | scratch | 0% | – | – | – |
+| kick B | 0.6 s | scratch | 79% | 12.9 cm | – | – |
+| kick 0.7 | 0.7 s | kick B | 88.7% | 12.9 cm | – | – |
+| kick 0.8 ft | 0.8 s | kick 0.7 | 87.9% | 13.8 cm | – | – |
+| ball run 1 (contact reward) | 0.6 s | kick B widened | 68% | 13.1 cm | 19.5% | 1.25 m/s |
+| ball run 2 (+ proximity reward) | 0.6 s | ball run 1 | 79% | 13.4 cm | 90.6% | 6.6 m/s |
+
+Success = 10 s episode without early termination (~8 kick cycles); ball strikes = episodes with a
+kicking-foot/ball contact inside the strike window; ball → goal = mean of max ball speed toward goal.
