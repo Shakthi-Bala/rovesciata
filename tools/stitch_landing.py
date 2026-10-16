@@ -104,7 +104,7 @@ def main():
   print(f"[stitch] {ks} kick + {B} blend + {len(al) - kc - B} close-up frames = {len(qpos)} "
         f"({len(qpos) / fps:.2f} s); yaw offset {np.degrees(dyaw):.1f} deg")
 
-  qpos, phys = rg.physics_root(model, qpos, fps, airtime=a.airtime, pin_after_landing=True)
+  qpos, phys = rg.physics_root(model, qpos, fps, airtime=a.airtime, pin_after_landing=True, flight_vel="takeoff")
   print(f"[stitch] physics root: {phys}")
 
   out = Path(a.out)

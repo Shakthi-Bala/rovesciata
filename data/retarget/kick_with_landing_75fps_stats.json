@@ -15,6 +15,6 @@
   "first_ground_contact_after_takeoff": 100,
   "pinned_after_landing": true,
   "com_apex_gain_m": 0.5056510337589625,
-  "com_horizontal_speed": 0.4752481473582346
+  "com_horizontal_speed": 1.7821471498177766
  }
 }

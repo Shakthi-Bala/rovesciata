@@ -68,7 +68,7 @@ def lowest_collision_point(model, data):
 
 
 def physics_root(model, qpos, fps, takeoff=None, airtime=0.8, land_com_z=0.2,
-                 takeoff_to_contact=0.32, g=9.81, pin_after_landing=False):
+                 takeoff_to_contact=0.32, g=9.81, pin_after_landing=False, flight_vel="fit"):
   """Rebuild the root trajectory (joint angles untouched) for a run-up + jump motion:
     run-up [0, takeoff]: shift each frame vertically so the lowest collision point is on the
       ground (smoothed);
@@ -106,8 +106,14 @@ def physics_root(model, qpos, fps, takeoff=None, airtime=0.8, land_com_z=0.2,
   out[takeoff + 1:, 2] += (z0 + v0 * t - 0.5 * g * t**2) - com[takeoff + 1:, 2]
   if T - takeoff > 3:  # constant horizontal COM velocity, anchored at takeoff
     ts = np.arange(takeoff, T) - takeoff
-    xy = com[takeoff:, :2] - com[takeoff, :2]
-    vel = (ts[:, None] * xy).sum(0) / (ts**2).sum()
+    if flight_vel == "takeoff":
+      # Momentum is conserved in flight: carry the run-up's COM velocity at takeoff. (A fit over
+      # all later frames breaks once landing/get-up frames follow: 1.85 -> 0.43 m/s at takeoff.)
+      k = max(2, int(round(0.06 * fps)))
+      vel = (com[takeoff, :2] - com[takeoff - k, :2]) / k
+    else:  # least-squares fit over the remaining frames (all flight when the clip ends mid-air)
+      xy = com[takeoff:, :2] - com[takeoff, :2]
+      vel = (ts[:, None] * xy).sum(0) / (ts**2).sum()
     out[takeoff + 1:, :2] += (com[takeoff, :2] + vel * ts[1:, None]) - com[takeoff + 1:, :2]
   # landing: once the arc brings the body down, the floor holds it (no penetration)
   landed = []
@@ -131,7 +137,13 @@ def physics_root(model, qpos, fps, takeoff=None, airtime=0.8, land_com_z=0.2,
     k = min(5, len(lows))
     lows = np.convolve(np.pad(lows, (k // 2, k - 1 - k // 2), mode="edge"), np.ones(k) / k, mode="valid")
     out[t_land:, 2] -= lows
-    out[t_land:, :2] = out[t_land, :2] + (qpos[t_land:, :2] - qpos[t_land, :2])
+    # horizontal: decelerate smoothly from the flight velocity into the motion's own velocity
+    # (sliding to a stop over ~tau) instead of stopping dead in one frame
+    v_flight = (out[t_land, :2] - out[t_land - 1, :2])
+    v_motion = np.diff(qpos[t_land - 1:, :2], axis=0)
+    w = np.exp(-np.arange(len(v_motion)) / (0.15 * fps))[:, None]
+    v = w * v_flight + (1 - w) * v_motion
+    out[t_land:, :2] = out[t_land - 1, :2] + np.cumsum(v, axis=0)
   info = {"takeoff_frame": int(takeoff), "kick_frame": int(kick), "takeoff_com_vz": float(v0),
           "first_ground_contact_after_takeoff": landed[0] if landed else None,
           "pinned_after_landing": bool(pin_after_landing and landed),
