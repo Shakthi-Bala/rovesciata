@@ -68,7 +68,7 @@ def lowest_collision_point(model, data):
 
 
 def physics_root(model, qpos, fps, takeoff=None, airtime=0.8, land_com_z=0.2,
-                 takeoff_to_contact=0.32, g=9.81):
+                 takeoff_to_contact=0.32, g=9.81, pin_after_landing=False):
   """Rebuild the root trajectory (joint angles untouched) for a run-up + jump motion:
     run-up [0, takeoff]: shift each frame vertically so the lowest collision point is on the
       ground (smoothed);
@@ -118,8 +118,23 @@ def physics_root(model, qpos, fps, takeoff=None, airtime=0.8, land_com_z=0.2,
     if lo < 0:
       out[t_, 2] -= lo
       landed.append(t_)
+  if pin_after_landing and landed:
+    # After touchdown (lying, rolling, getting up) the body stays on the floor: lowest point
+    # pinned to the ground every frame (smoothed), and horizontal motion = the motion's own
+    # displacement from the touchdown frame (no more ballistic drift).
+    t_land = landed[0]
+    lows = np.zeros(T - t_land)
+    for i, t_ in enumerate(range(t_land, T)):
+      data.qpos[:] = out[t_]
+      mujoco.mj_forward(model, data)
+      lows[i] = lowest_collision_point(model, data)
+    k = min(5, len(lows))
+    lows = np.convolve(np.pad(lows, (k // 2, k - 1 - k // 2), mode="edge"), np.ones(k) / k, mode="valid")
+    out[t_land:, 2] -= lows
+    out[t_land:, :2] = out[t_land, :2] + (qpos[t_land:, :2] - qpos[t_land, :2])
   info = {"takeoff_frame": int(takeoff), "kick_frame": int(kick), "takeoff_com_vz": float(v0),
           "first_ground_contact_after_takeoff": landed[0] if landed else None,
+          "pinned_after_landing": bool(pin_after_landing and landed),
           "com_apex_gain_m": float(max(v0, 0) ** 2 / (2 * g)),
           "com_horizontal_speed": float(np.linalg.norm(vel) * fps) if T - takeoff > 3 else None}
   return out, info
