@@ -56,13 +56,24 @@ class KickBallMotionCommand(MotionCommand):
     self.fwd = fwd / fwd.norm().clamp(min=1e-6)
     self.goal_dir = -self.fwd
 
+    # Goal: line centre `goal_distance` behind the strike point (ground level), mouth spans
+    # +-goal_half_width along `goal_lat`, 0..goal_height in z.
+    self.goal_lat = torch.stack([-self.goal_dir[1], self.goal_dir[0], torch.zeros_like(self.goal_dir[0])])
+    self.goal_center_m = self.contact_point_m.clone()
+    self.goal_center_m[2] = 0.0
+    self.goal_center_m += self.goal_dir * cfg.goal_distance
+    self.goal_entity: Entity | None = env.scene[cfg.goal_name] if cfg.goal_name in env.scene.entities else None
+
     n = self.num_envs
+    self.scored = torch.zeros(n, dtype=torch.bool, device=self.device)
     self.launch_pos = torch.zeros(n, 3, device=self.device)
     self.launch_vel = torch.zeros(n, 3, device=self.device)
     self.launch_time = torch.zeros(n, device=self.device)  # motion time of launch
     self.kicked = torch.zeros(n, dtype=torch.bool, device=self.device)
     self.metrics["kick_contact"] = torch.zeros(n, device=self.device)
     self.metrics["ball_goal_speed"] = torch.zeros(n, device=self.device)
+    self.metrics["shot_on_target"] = torch.zeros(n, device=self.device)
+    self.metrics["goal_scored"] = torch.zeros(n, device=self.device)
     print(f"[KickBallMotionCommand] kick foot {self.kick_body_name}, contact step "
           f"{self.contact_step} ({self.t_contact:.3f} s), contact point {self.contact_point_m.tolist()}")
 
@@ -108,6 +119,13 @@ class KickBallMotionCommand(MotionCommand):
     state = torch.cat([pos, quat, vel, torch.zeros_like(vel)], dim=-1)
     self.ball.write_root_state_to_sim(state, env_ids=env_ids)
     self.kicked[env_ids] = False
+    self.scored[env_ids] = False
+    if self.goal_entity is not None:
+      yaw = math.atan2(float(self.goal_dir[1]), float(self.goal_dir[0]))
+      gq = torch.tensor([math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)], device=self.device)
+      gpos = self.goal_center_m[None] + self._env.scene.env_origins[env_ids]
+      gstate = torch.cat([gpos, gq[None].repeat(len(env_ids), 1), torch.zeros(len(env_ids), 6, device=self.device)], -1)
+      self.goal_entity.write_root_state_to_sim(gstate, env_ids=env_ids)
 
   def _resample_command(self, env_ids: torch.Tensor):
     super()._resample_command(env_ids)
@@ -118,6 +136,53 @@ class KickBallMotionCommand(MotionCommand):
     super().reset_to_frame(env_ids, frame)
     self._sample_cross(env_ids)
     self._write_ball(env_ids)
+
+  def _update_command(self, env_ids: torch.Tensor | None = None):
+    if not self.cfg.hold_at_end:
+      return super()._update_command(env_ids)
+    # Single-kick mode: freeze the reference on its last frame instead of wrapping, so the
+    # ball (not relaunched) can finish its flight to the goal.
+    if env_ids is None:
+      self.time_steps += 1
+    else:
+      self.time_steps[env_ids] += 1
+    self.time_steps.clamp_(max=self.motion.time_step_total - 1)
+    if self._pending_forward:
+      self._pending_forward = False
+      self._env.sim.forward()
+    self.update_relative_body_poses()
+
+  def ball_in_goal_frame(self) -> torch.Tensor:
+    """Ball centre in goal coordinates: [depth past the goal line, lateral, height]."""
+    rel = self.ball.data.root_link_pos_w - (self.goal_center_m[None] + self._env.scene.env_origins)
+    return torch.stack([(rel * self.goal_dir).sum(-1), (rel * self.goal_lat).sum(-1), rel[:, 2]], -1)
+
+  def predict_goal_line(self) -> tuple[torch.Tensor, torch.Tensor]:
+    """Ballistic prediction (gravity + up to 2 ground bounces, e=0.6) of where the ball crosses
+    the goal line. Returns (miss distance to the goal mouth [m], reaches_line bool)."""
+    c = self.cfg
+    pos = self.ball.data.root_link_pos_w - (self.goal_center_m[None] + self._env.scene.env_origins)
+    vel = self.ball.data.root_link_lin_vel_w.clone()
+    d = (pos * self.goal_dir).sum(-1)  # negative: in front of the goal line
+    vd = (vel * self.goal_dir).sum(-1)
+    reaches = vd > 0.5
+    t_line = (-d / vd.clamp(min=0.5)).clamp(min=0.0, max=5.0)
+    z, vz = pos[:, 2], vel[:, 2]
+    t_left, r = t_line.clone(), c.ball_radius
+    for _ in range(3):  # piecewise flight between bounces
+      disc = vz**2 + 2 * 9.81 * (z - r).clamp(min=0.0)
+      t_hit = (vz + disc.sqrt()) / 9.81
+      bounce = t_hit < t_left
+      tt = torch.where(bounce, t_hit, t_left)
+      z_new = z + vz * tt - 4.905 * tt**2
+      vz_new = vz - 9.81 * tt
+      z = torch.where(bounce, torch.full_like(z, r), z_new)
+      vz = torch.where(bounce, -0.6 * vz_new, vz_new)
+      t_left = torch.where(bounce, t_left - tt, torch.zeros_like(t_left))
+    lat = (pos * self.goal_lat).sum(-1) + (vel * self.goal_lat).sum(-1) * t_line
+    out_lat = (lat.abs() - (c.goal_half_width - r)).clamp(min=0.0)
+    out_z = torch.maximum((z - (c.goal_height - r)).clamp(min=0.0), (r - z).clamp(min=0.0))
+    return torch.sqrt(out_lat**2 + out_z**2), reaches
 
   # ------------------------------------------------------------ kick bookkeeping
   def in_contact_window(self) -> torch.Tensor:
@@ -137,6 +202,13 @@ class KickBallMotionCommand(MotionCommand):
     self.metrics["kick_contact"] = self.kicked.float()
     self.metrics["ball_goal_speed"] = torch.where(
       self.kicked, self.ball_goal_speed(), torch.zeros(self.num_envs, device=self.device))
+    miss, reaches = self.predict_goal_line()
+    self.metrics["shot_on_target"] = (self.kicked & reaches & (miss < 1e-3)).float()
+    g = self.ball_in_goal_frame()  # simulated goal: crosses the line inside the mouth
+    inside = (g[:, 0] > self.cfg.ball_radius) & (g[:, 0] < 0.5) & (g[:, 1].abs() < self.cfg.goal_half_width) \
+      & (g[:, 2] < self.cfg.goal_height)
+    self.scored |= self.kicked & inside
+    self.metrics["goal_scored"] = self.scored.float()
 
 
 @dataclass(kw_only=True)
@@ -153,6 +225,12 @@ class KickBallMotionCommandCfg(MotionCommandCfg):
   flight_time: tuple[float, float] = (1.0, 1.3)
   launch_height: float = 0.3
   target_jitter: float = 0.04
+  # Goal (FIFA: 7.32 x 2.44 m), behind the kicker as in Turin.
+  goal_name: str = "goal"
+  goal_distance: float = 11.0
+  goal_half_width: float = 3.66
+  goal_height: float = 2.44
+  hold_at_end: bool = False  # single-kick evaluation: no wrap/relaunch, ball flies to the goal
 
   def build(self, env: ManagerBasedRlEnv) -> KickBallMotionCommand:
     return KickBallMotionCommand(self, env)
@@ -201,6 +279,27 @@ def ball_toward_goal(env: ManagerBasedRlEnv, command_name: str, target_speed: fl
   active = cmd.kicked & (t >= cmd.t_contact - cmd.cfg.contact_window_s) & (t <= cmd.t_contact + duration_s)
   speed = cmd.ball_goal_speed().clamp(min=0.0, max=target_speed) / target_speed
   return torch.where(active, speed, torch.zeros_like(speed))
+
+
+def shot_on_target(env: ManagerBasedRlEnv, command_name: str, std: float,
+                   duration_s: float) -> torch.Tensor:
+  """After a kick: exp(-(miss/std)^2) of the predicted goal-line crossing vs the goal mouth
+  (1 inside the posts and under the bar)."""
+  cmd: KickBallMotionCommand = env.command_manager.get_term(command_name)
+  t = cmd.motion_time()
+  active = cmd.kicked & (t <= cmd.t_contact + duration_s)
+  miss, reaches = cmd.predict_goal_line()
+  r = torch.exp(-(miss / std) ** 2) * reaches.float()
+  return torch.where(active, r, torch.zeros_like(r))
+
+
+def shot_power_on_target(env: ManagerBasedRlEnv, command_name: str, std: float, target_speed: float,
+                         duration_s: float) -> torch.Tensor:
+  """Ball speed toward goal (capped at target) x on-target score: hard AND aimed."""
+  cmd: KickBallMotionCommand = env.command_manager.get_term(command_name)
+  aim = shot_on_target(env, command_name, std, duration_s)
+  speed = cmd.ball_goal_speed().clamp(min=0.0, max=target_speed) / target_speed
+  return aim * speed
 
 
 def ball_body_contact(env: ManagerBasedRlEnv, sensor_name: str) -> torch.Tensor:

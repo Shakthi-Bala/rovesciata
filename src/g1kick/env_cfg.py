@@ -43,9 +43,37 @@ def ball_spec() -> mujoco.MjSpec:
   return spec
 
 
+def goal_spec(half_width: float = 3.66, height: float = 2.44, depth: float = 2.0) -> mujoco.MjSpec:
+  """Visual-only goal frame (posts, crossbar, back frame, translucent net). Free joint +
+  gravity compensation so the motion command can place it per env; no collisions."""
+  spec = mujoco.MjSpec()
+  body = spec.worldbody.add_body(name="goal")
+  body.add_freejoint(name="goal_joint")
+  body.gravcomp = 1.0
+  white, net = (0.97, 0.97, 0.97, 1.0), (0.9, 0.9, 0.9, 0.18)
+  r = 0.06
+
+  def bar(name, a, b, rgba=white, radius=r):
+    body.add_geom(name=name, type=mujoco.mjtGeom.mjGEOM_CAPSULE, fromto=(*a, *b), size=(radius, 0, 0),
+                  rgba=rgba, contype=0, conaffinity=0, mass=1.0)
+
+  w, h, d = half_width, height, depth
+  bar("post_l", (0, -w, 0), (0, -w, h)); bar("post_r", (0, w, 0), (0, w, h)); bar("crossbar", (0, -w, h), (0, w, h))
+  for sgn, nm in ((-1, "l"), (1, "r")):  # side frame
+    bar(f"top_{nm}", (0, sgn * w, h), (d, sgn * w, 0.6 * h), radius=0.03)
+    bar(f"back_{nm}", (d, sgn * w, 0), (d, sgn * w, 0.6 * h), radius=0.03)
+  bar("back_top", (d, -w, 0.6 * h), (d, w, 0.6 * h), radius=0.03)
+  body.add_geom(name="net_back", type=mujoco.mjtGeom.mjGEOM_BOX, pos=(d, 0, 0.3 * h), size=(0.01, w, 0.3 * h),
+                rgba=net, contype=0, conaffinity=0, mass=0.1)
+  body.add_geom(name="net_top", type=mujoco.mjtGeom.mjGEOM_BOX, pos=(d / 2, 0, 0.8 * h),
+                size=(d / 2, w, 0.01), euler=(0, -0.38, 0), rgba=net, contype=0, conaffinity=0, mass=0.1)
+  return spec
+
+
 def g1_kick_ball_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg = unitree_g1_flat_tracking_env_cfg(play=play)
   cfg.scene.entities["ball"] = EntityCfg(spec_fn=ball_spec)
+  cfg.scene.entities["goal"] = EntityCfg(spec_fn=goal_spec)
 
   feet_vs_ball = ContactSensorCfg(
     name="ball_kick_foot",
@@ -92,9 +120,13 @@ def g1_kick_ball_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg.rewards["kick_foot_ball_proximity"] = RewardTermCfg(
     func=mdp.kick_foot_ball_proximity, weight=2.0,
     params={"command_name": "motion", "std": 0.15, "window_s": 0.2})
-  cfg.rewards["ball_toward_goal"] = RewardTermCfg(
-    func=mdp.ball_toward_goal, weight=3.0,
-    params={"command_name": "motion", "target_speed": 12.0, "duration_s": 0.4})
+  # Aimed + hard shots (replaced the plain "ball speed toward goal" term of runs 1-4).
+  cfg.rewards["shot_on_target"] = RewardTermCfg(
+    func=mdp.shot_on_target, weight=2.0,
+    params={"command_name": "motion", "std": 1.5, "duration_s": 0.4})
+  cfg.rewards["shot_power_on_target"] = RewardTermCfg(
+    func=mdp.shot_power_on_target, weight=4.0,
+    params={"command_name": "motion", "std": 1.5, "target_speed": 15.0, "duration_s": 0.4})
   cfg.rewards["ball_upper_body"] = RewardTermCfg(
     func=mdp.ball_body_contact, weight=-1.0, params={"sensor_name": "ball_upper_body"})
   return cfg

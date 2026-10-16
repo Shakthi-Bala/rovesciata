@@ -50,6 +50,11 @@ def main(
   video_width: int = 960,
   video_height: int = 540,
   no_terminations: bool = False,
+  single_kick: bool = False,
+  flight_time_s: float = 1.5,
+  cam_distance: float | None = None,
+  cam_azimuth: float | None = None,
+  cam_elevation: float | None = None,
 ):
   """Evaluate a tracking checkpoint from the motion start and render env 0.
 
@@ -63,6 +68,11 @@ def main(
     video_width: Render width.
     video_height: Render height.
     no_terminations: Disable early termination (to watch a policy that falls).
+    single_kick: Ball task: one kick per episode, reference frozen at its last frame, no
+      early termination, episode extended by flight_time_s so the ball can reach the goal;
+      goals are counted from the simulated ball crossing the goal line.
+    flight_time_s: Extra episode time after the motion ends (single_kick).
+    cam_distance / cam_azimuth / cam_elevation: Override the render camera.
   """
   configure_torch_backends()
   out = Path(output_dir)
@@ -81,8 +91,17 @@ def main(
   env_cfg.viewer.width = video_width
   env_cfg.viewer.height = video_height
   ee_body_names = env_cfg.terminations["ee_body_pos"].params["body_names"]
-  if no_terminations:
+  if no_terminations or single_kick:
     env_cfg.terminations = {k: v for k, v in env_cfg.terminations.items() if k == "time_out"}
+  if single_kick:
+    import numpy as np
+
+    n_frames = np.load(motion_cmd.motion_file)["joint_pos"].shape[0]
+    motion_cmd.hold_at_end = True
+    env_cfg.episode_length_s = n_frames * env_cfg.decimation * env_cfg.sim.mujoco.timestep + flight_time_s
+  for k, v in (("distance", cam_distance), ("azimuth", cam_azimuth), ("elevation", cam_elevation)):
+    if v is not None:
+      setattr(env_cfg.viewer, k, v)
 
   env = ManagerBasedRlEnv(cfg=env_cfg, device=device, render_mode="rgb_array")
   vec_env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
@@ -104,6 +123,8 @@ def main(
   has_ball = hasattr(command, "kicked")
   kick_any = torch.zeros(num_envs, dtype=torch.bool, device=device)
   goal_speed_max = torch.zeros(num_envs, device=device)
+  goals = torch.zeros(num_envs, dtype=torch.bool, device=device)
+  on_target = torch.zeros(num_envs, dtype=torch.bool, device=device)
 
   obs = vec_env.get_observations()
   while not done_envs.all():
@@ -140,6 +161,9 @@ def main(
       kick_any |= command.kicked & first
       goal_speed_max = torch.where(first & command.kicked,
                                    torch.maximum(goal_speed_max, command.ball_goal_speed()), goal_speed_max)
+      if hasattr(command, "scored"):
+        goals |= command.scored & ~done_envs
+        on_target |= (command.metrics["shot_on_target"] > 0) & ~done_envs
     terminated = env.termination_manager.terminated
     truncated = env.termination_manager.time_outs
     newly_done = dones.bool() & ~done_envs
@@ -158,6 +182,10 @@ def main(
   if has_ball:
     metrics["kick_contact_rate"] = kick_any.float().mean().item()
     metrics["ball_goal_speed_max_mean"] = goal_speed_max.mean().item()
+    if single_kick:
+      metrics["goal_rate"] = goals.float().mean().item()
+      metrics["on_target_rate"] = on_target.float().mean().item()
+      metrics["goal_rate_given_strike"] = (goals & kick_any).float().sum().item() / max(kick_any.sum().item(), 1)
   metrics["env0_success"] = bool(success[0])
   metrics["env0_frames"] = len(frames)
 
