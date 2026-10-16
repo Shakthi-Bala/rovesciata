@@ -82,8 +82,11 @@ def goal_spec(half_width: float = 3.66, height: float = 2.44, depth: float = 2.0
   return spec
 
 
+GUARDED_JOINTS = ("left_hip_yaw_joint", "right_hip_yaw_joint", "left_hip_roll_joint", "right_hip_roll_joint")
+
+
 def g1_kick_ball_env_cfg(play: bool = False, fall_penalty: float = 0.0,
-                         getup_bias_prob: float = 0.0) -> ManagerBasedRlEnvCfg:
+                         getup_bias_prob: float = 0.0, joint_guard: bool = False) -> ManagerBasedRlEnvCfg:
   """fall_penalty > 0 adds a one-time -fall_penalty reward on early termination. Without it the
   big kick rewards make falling during the landing nearly free (the next episode often starts
   with a fresh kick), so the landing was never learned."""
@@ -150,4 +153,13 @@ def g1_kick_ball_env_cfg(play: bool = False, fall_penalty: float = 0.0,
     cfg.rewards["fall"] = RewardTermCfg(func=is_terminated, weight=-fall_penalty)
   cfg.rewards["ball_upper_body"] = RewardTermCfg(
     func=mdp.ball_body_contact, weight=-1.0, params={"sensor_name": "ball_upper_body"})
+  if joint_guard:  # see mdp.joint_deviation_deadband_l2: stops the leg-twisting reward hack
+    from mjlab.managers.termination_manager import TerminationTermCfg
+
+    cfg.rewards["hip_guard"] = RewardTermCfg(
+      func=mdp.joint_deviation_deadband_l2, weight=-10.0,
+      params={"command_name": "motion", "joint_names": GUARDED_JOINTS, "deadband": 0.3})
+    cfg.terminations["hip_guard"] = TerminationTermCfg(
+      func=mdp.bad_joint_deviation,
+      params={"command_name": "motion", "joint_names": GUARDED_JOINTS, "threshold": 1.0})
   return cfg

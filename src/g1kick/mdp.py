@@ -322,3 +322,34 @@ def ball_body_contact(env: ManagerBasedRlEnv, sensor_name: str) -> torch.Tensor:
   """Ball touching anything on the robot other than the feet (hands, head, torso...)."""
   sensor: ContactSensor = env.scene[sensor_name]
   return (sensor.data.found > 0).flatten(1).any(dim=1).float()
+
+
+# ------------------------------------------------------------------ joint guard
+# The ball rewards (contact, proximity, power: up to ~15/step at the strike) outweigh pose
+# tracking (~5/step), and the policy learned to spin the kicking thigh ~145 deg with hip yaw
+# (reference <= 0.4 rad) to reach the ball, so the knee visibly bent "backwards". Guard the
+# hip joints against straying far from the reference.
+_JOINT_IDS: dict = {}
+
+
+def _joint_dev(env: ManagerBasedRlEnv, command_name: str, joint_names: tuple[str, ...]) -> torch.Tensor:
+  cmd: KickBallMotionCommand = env.command_manager.get_term(command_name)
+  key = (id(cmd), joint_names)
+  if key not in _JOINT_IDS:
+    _JOINT_IDS[key] = torch.tensor(cmd.robot.find_joints(joint_names, preserve_order=True)[0],
+                                   dtype=torch.long, device=cmd.device)
+  ids = _JOINT_IDS[key]
+  return cmd.robot.data.joint_pos[:, ids] - cmd.joint_pos[:, ids]
+
+
+def joint_deviation_deadband_l2(env: ManagerBasedRlEnv, command_name: str, joint_names: tuple[str, ...],
+                                deadband: float) -> torch.Tensor:
+  """Sum over joints of (|q - q_ref| - deadband)_+^2."""
+  dev = _joint_dev(env, command_name, joint_names).abs()
+  return ((dev - deadband).clamp(min=0.0) ** 2).sum(-1)
+
+
+def bad_joint_deviation(env: ManagerBasedRlEnv, command_name: str, joint_names: tuple[str, ...],
+                        threshold: float) -> torch.Tensor:
+  """Terminate when any guarded joint is more than `threshold` rad off the reference."""
+  return (_joint_dev(env, command_name, joint_names).abs() > threshold).any(-1)
