@@ -1,0 +1,20 @@
+{
+ "frames": 230,
+ "fps": 75.0,
+ "duration_s": 3.066666666666667,
+ "strike_kick_frame": 64,
+ "strike_closeup_frame": 18,
+ "blend_frames": 6,
+ "yaw_offset_deg": -54.50158817665911,
+ "lowest_point_min_m": -0.00777597354199606,
+ "final_pelvis_z": 0.7371553932346984,
+ "physics_root": {
+  "takeoff_frame": 40,
+  "kick_frame": 64,
+  "takeoff_com_vz": 3.149741780265621,
+  "first_ground_contact_after_takeoff": 100,
+  "pinned_after_landing": true,
+  "com_apex_gain_m": 0.5056510337589625,
+  "com_horizontal_speed": 0.4752481473582346
+ }
+}
