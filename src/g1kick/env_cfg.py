@@ -82,7 +82,10 @@ def goal_spec(half_width: float = 3.66, height: float = 2.44, depth: float = 2.0
   return spec
 
 
-def g1_kick_ball_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+def g1_kick_ball_env_cfg(play: bool = False, fall_penalty: float = 0.0) -> ManagerBasedRlEnvCfg:
+  """fall_penalty > 0 adds a one-time -fall_penalty reward on early termination. Without it the
+  big kick rewards make falling during the landing nearly free (the next episode often starts
+  with a fresh kick), so the landing was never learned."""
   cfg = unitree_g1_flat_tracking_env_cfg(play=play)
   cfg.scene.entities["ball"] = EntityCfg(spec_fn=ball_spec)
   cfg.scene.entities["goal"] = EntityCfg(spec_fn=goal_spec)
@@ -139,6 +142,10 @@ def g1_kick_ball_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg.rewards["shot_power_on_target"] = RewardTermCfg(
     func=mdp.shot_power_on_target, weight=6.0,
     params={"command_name": "motion", "std": 1.5, "target_speed": 20.0, "duration_s": 0.4})
+  if fall_penalty > 0:
+    from mjlab.envs.mdp.rewards import is_terminated
+
+    cfg.rewards["fall"] = RewardTermCfg(func=is_terminated, weight=-fall_penalty)
   cfg.rewards["ball_upper_body"] = RewardTermCfg(
     func=mdp.ball_body_contact, weight=-1.0, params={"sensor_name": "ball_upper_body"})
   return cfg

@@ -7,6 +7,7 @@ from mjlab.tasks.tracking.rl import MotionTrackingOnPolicyRunner
 from .env_cfg import g1_kick_ball_env_cfg
 
 TASK_ID = "G1-Kick-Ball-Flat"
+LANDING_TASK_ID = "G1-Kick-Ball-Landing-Flat"  # + fall penalty, for kick -> landing -> get-up
 
 
 def _rl_cfg():
@@ -19,6 +20,14 @@ register_mjlab_task(
   task_id=TASK_ID,
   env_cfg=g1_kick_ball_env_cfg(),
   play_env_cfg=g1_kick_ball_env_cfg(play=True),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
+
+register_mjlab_task(
+  task_id=LANDING_TASK_ID,
+  env_cfg=g1_kick_ball_env_cfg(fall_penalty=200.0),
+  play_env_cfg=g1_kick_ball_env_cfg(play=True, fall_penalty=200.0),
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )
