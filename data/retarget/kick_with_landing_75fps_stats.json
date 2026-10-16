@@ -4,8 +4,10 @@
  "duration_s": 3.066666666666667,
  "strike_kick_frame": 64,
  "strike_closeup_frame": 18,
- "blend_frames": 6,
- "yaw_offset_deg": -54.50158817665911,
+ "join_kick_frame": 78,
+ "join_closeup_frame": 32,
+ "blend_frames": 15,
+ "yaw_offset_deg": -86.1631552191614,
  "lowest_point_min_m": -0.00777597354199606,
  "final_pelvis_z": 0.7371553932346984,
  "physics_root": {
