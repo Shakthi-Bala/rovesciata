@@ -205,7 +205,7 @@ class KickBallMotionCommand(MotionCommand):
     miss, reaches = self.predict_goal_line()
     self.metrics["shot_on_target"] = (self.kicked & reaches & (miss < 1e-3)).float()
     g = self.ball_in_goal_frame()  # simulated goal: crosses the line inside the mouth
-    inside = (g[:, 0] > self.cfg.ball_radius) & (g[:, 0] < 0.5) & (g[:, 1].abs() < self.cfg.goal_half_width) \
+    inside = (g[:, 0] > self.cfg.ball_radius) & (g[:, 0] < self.cfg.goal_depth) & (g[:, 1].abs() < self.cfg.goal_half_width) \
       & (g[:, 2] < self.cfg.goal_height)
     self.scored |= self.kicked & inside
     self.metrics["goal_scored"] = self.scored.float()
@@ -230,6 +230,7 @@ class KickBallMotionCommandCfg(MotionCommandCfg):
   goal_distance: float = 11.0
   goal_half_width: float = 3.66
   goal_height: float = 2.44
+  goal_depth: float = 2.0  # net depth; ball anywhere past the line inside the net = goal
   hold_at_end: bool = False  # single-kick evaluation: no wrap/relaunch, ball flies to the goal
 
   def build(self, env: ManagerBasedRlEnv) -> KickBallMotionCommand:

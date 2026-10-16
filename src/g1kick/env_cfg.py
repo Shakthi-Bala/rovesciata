@@ -18,6 +18,7 @@ from mjlab.utils.noise import UniformNoiseCfg as Unoise
 
 from . import mdp
 
+GOAL_BIT = 4  # goal frame/net collide with the ball only (not floor or robot)
 BALL_RADIUS = 0.11  # FIFA size 5: 68-70 cm circumference
 BALL_MASS = 0.43
 
@@ -33,7 +34,13 @@ def ball_spec() -> mujoco.MjSpec:
     mass=BALL_MASS,
     friction=(0.6, 0.005, 0.0001),
     condim=6,  # rolling friction
-    solref=(0.01, 0.4),  # stiff, underdamped -> some bounce
+    # Direct stiffness/damping, restitution ~0.75 (drop test). priority=1 makes these the
+    # contact params for every ball contact; the old mixed solref=(0.01, 0.4) gave e=0.14,
+    # a dead ball that capped shot speed.
+    solref=(-20000.0, -26.0),
+    priority=1,
+    contype=1 | GOAL_BIT,
+    conaffinity=1 | GOAL_BIT,
     rgba=(0.95, 0.95, 0.95, 1.0),
   )
   # Thin hollow shell: I = 2/3 m r^2
@@ -44,8 +51,9 @@ def ball_spec() -> mujoco.MjSpec:
 
 
 def goal_spec(half_width: float = 3.66, height: float = 2.44, depth: float = 2.0) -> mujoco.MjSpec:
-  """Visual-only goal frame (posts, crossbar, back frame, translucent net). Free joint +
-  gravity compensation so the motion command can place it per env; no collisions."""
+  """Goal frame (posts, crossbar, back frame, net) that collides with the ball only (GOAL_BIT).
+  Free joint + gravity compensation so the motion command can place it per env; very heavy so
+  ball impacts don't move it."""
   spec = mujoco.MjSpec()
   body = spec.worldbody.add_body(name="goal")
   body.add_freejoint(name="goal_joint")
@@ -55,7 +63,7 @@ def goal_spec(half_width: float = 3.66, height: float = 2.44, depth: float = 2.0
 
   def bar(name, a, b, rgba=white, radius=r):
     body.add_geom(name=name, type=mujoco.mjtGeom.mjGEOM_CAPSULE, fromto=(*a, *b), size=(radius, 0, 0),
-                  rgba=rgba, contype=0, conaffinity=0, mass=1.0)
+                  rgba=rgba, contype=GOAL_BIT, conaffinity=GOAL_BIT, mass=2000.0)
 
   w, h, d = half_width, height, depth
   bar("post_l", (0, -w, 0), (0, -w, h)); bar("post_r", (0, w, 0), (0, w, h)); bar("crossbar", (0, -w, h), (0, w, h))
@@ -64,9 +72,13 @@ def goal_spec(half_width: float = 3.66, height: float = 2.44, depth: float = 2.0
     bar(f"back_{nm}", (d, sgn * w, 0), (d, sgn * w, 0.6 * h), radius=0.03)
   bar("back_top", (d, -w, 0.6 * h), (d, w, 0.6 * h), radius=0.03)
   body.add_geom(name="net_back", type=mujoco.mjtGeom.mjGEOM_BOX, pos=(d, 0, 0.3 * h), size=(0.01, w, 0.3 * h),
-                rgba=net, contype=0, conaffinity=0, mass=0.1)
+                rgba=net, contype=GOAL_BIT, conaffinity=GOAL_BIT, mass=2000.0)
   body.add_geom(name="net_top", type=mujoco.mjtGeom.mjGEOM_BOX, pos=(d / 2, 0, 0.8 * h),
-                size=(d / 2, w, 0.01), euler=(0, -0.38, 0), rgba=net, contype=0, conaffinity=0, mass=0.1)
+                size=(d / 2, w, 0.01), euler=(0, -0.38, 0), rgba=net, contype=GOAL_BIT, conaffinity=GOAL_BIT,
+                mass=2000.0)
+  for sgn, nm in ((-1, "l"), (1, "r")):  # side nets
+    body.add_geom(name=f"net_{nm}", type=mujoco.mjtGeom.mjGEOM_BOX, pos=(d / 2, sgn * w, 0.4 * h),
+                  size=(d / 2, 0.01, 0.4 * h), rgba=net, contype=GOAL_BIT, conaffinity=GOAL_BIT, mass=2000.0)
   return spec
 
 
@@ -125,8 +137,8 @@ def g1_kick_ball_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     func=mdp.shot_on_target, weight=2.0,
     params={"command_name": "motion", "std": 1.5, "duration_s": 0.4})
   cfg.rewards["shot_power_on_target"] = RewardTermCfg(
-    func=mdp.shot_power_on_target, weight=4.0,
-    params={"command_name": "motion", "std": 1.5, "target_speed": 15.0, "duration_s": 0.4})
+    func=mdp.shot_power_on_target, weight=6.0,
+    params={"command_name": "motion", "std": 1.5, "target_speed": 20.0, "duration_s": 0.4})
   cfg.rewards["ball_upper_body"] = RewardTermCfg(
     func=mdp.ball_body_contact, weight=-1.0, params={"sensor_name": "ball_upper_body"})
   return cfg
