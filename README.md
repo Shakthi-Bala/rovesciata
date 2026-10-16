@@ -9,21 +9,21 @@ physics-based control policy with deep reinforcement learning, including the cro
 <p align="center">
   <img src="docs/media/hero.gif" alt="Broadcast replay, GVHMR 3D body reconstruction, kinematic G1 retarget, and the trained G1 policy striking a crossed ball in physics simulation, synchronised" width="100%">
 </p>
-<p align="center"><sub>Left to right: broadcast replay · 3D human reconstruction (GVHMR) · motion retargeted to the G1 · trained RL policy in MuJoCo physics, kicking a crossed ball (green ghost = reference). Shown at the replay's 3× slow motion.</sub></p>
+<p align="center"><sub>Left to right: broadcast replay · 3D human reconstruction (GVHMR) · motion retargeted to the G1 · trained RL policy in MuJoCo physics (real 0.8 s jump) meeting a crossed ball overhead (green ghost = reference). Shown at the replay's 3× slow motion.</sub></p>
 
 ## Highlights
 
 | | |
 |---|---|
 | **Real-speed bicycle kick** | **87.9%** of 10 s evaluation episodes completed (~8 consecutive kicks each) with the real 0.8 s airtime, vs **0%** when trained from scratch: an airtime curriculum made it learnable |
-| **Overhead strike on a crossed ball** | **90.6%** of episodes strike a lofted cross inside a ±0.15 s window; ball speed toward goal **6.65 m/s** (from 19.5% / 1.25 m/s), via reward shaping |
+| **Overhead strike on a crossed ball, at real speed** | **88.7%** of episodes strike a lofted cross inside a ±0.15 s window with the real 0.8 s jump; reward shaping took strikes from 19.5% to 90.6% |
 | **No mocap, one camera** | Monocular 3D reconstruction from a moving, zooming broadcast camera, fixed with physics: slow-motion detection, contact-pinned run-up, ballistic flight |
 | **Scale** | 4096 parallel MuJoCo-Warp environments on one GPU, ~127k sim steps/s; each policy trains in ~1–1.5 h |
 
 <p align="center">
   <img src="docs/media/sim_real_speed.gif" alt="Trained G1 policy performing the bicycle kick at real speed in physics simulation" width="60%">
 </p>
-<p align="center"><sub>Real-speed policy (0.8 s airtime): run-up, plant, kicking leg over the head, fall and landing. White = simulated robots, green = reference motion.</sub></p>
+<p align="center"><sub>Real-speed policy (0.8 s airtime) with the ball: run-up, plant, kicking leg meets the cross overhead, fall and landing. White = simulated robots, green = reference motion.</sub></p>
 
 ## How it works
 
@@ -76,6 +76,7 @@ flowchart LR
 | Ball, contact reward | 0.6 s | step 1 + ball inputs | 68.0% | 13.1 cm | 19.5% | 1.25 m/s |
 | **Ball, + proximity reward** | 0.6 s | previous | 79.3% | 13.4 cm | **90.6%** | **6.65 m/s** |
 | Ball, curriculum step 2 | 0.7 s | previous | 78.1% | 14.1 cm | 90.6% | 5.65 m/s |
+| **Ball, real jump** | **0.8 s** | previous | 76.2% | 15.1 cm | **88.7%** | 4.08 m/s |
 
 <sub>256 evaluation episodes of 10 s each (~8 kick cycles). Success = no early termination.
 ¹ Root-relative mean per-body position error. Ball strikes = episodes with a kicking-foot/ball
@@ -152,8 +153,8 @@ Written for a SLURM cluster (WPI Turing): MuJoCo renders with OSMesa
 - [x] Video → 3D human → G1 motion, physically consistent
 - [x] Motion-tracking policy at the real airtime (curriculum)
 - [x] Crossed ball + overhead strike (0.6 s airtime)
-- [x] Ball task carried to 0.7 s airtime (strike rate held at 90.6%)
-- [ ] Ball task at the real 0.8 s airtime (training)
+- [x] Ball task carried up the curriculum to the real 0.8 s airtime (88.7% strikes)
+- [ ] Harder, more accurate shots (ball speed 4–7 m/s today; a real volley is 20+ m/s)
 - [ ] Goal frame + scoring metric; landing from the close-up angle
 - [ ] The full move: Ronaldo → Vázquez → Carvajal's cross → bicycle kick → Juventus fans applauding
 

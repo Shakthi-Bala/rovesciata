@@ -3,7 +3,7 @@
   /scratch/$USER/envs/gvhmr/bin/python tools/make_readme_gifs.py
 docs/media/hero.gif: broadcast replay | GVHMR 3D body | G1 retarget | G1 physics + ball,
   synchronised at the replay's ~3x slow motion (87 frames).
-docs/media/sim_real_speed.gif: one real-speed physics kick cycle (0.8 s airtime policy).
+docs/media/sim_real_speed.gif: one real-speed physics kick cycle with the ball (0.8 s airtime policy).
 """
 
 import glob
@@ -88,12 +88,12 @@ def main():
   broadcast = follow_crop(read(GV / "0_input_video.mp4"), boxes)
   mesh = follow_crop(read(GV / "1_incam.mp4"), boxes)
   retarget = center_crop(read(ROOT / f"data/retarget/{NAME}_75fps.mp4"), frac=0.9, dy=0.0)
-  ev = sorted(glob.glob(str(ROOT / "outputs/eval/*ball2_proximity")))[-1]
+  ev = sorted(glob.glob(str(ROOT / "outputs/eval/*ball4_air08")))[-1]
   sim = read(Path(ev) / "rollout.mp4")
   cycle = int(round(1.16 / 0.02))  # one kick cycle at 50 Hz
   sim = center_crop(resample(sim[: cycle + 1], n), frac=0.9, dy=0.0)
   panels = [("broadcast replay (UEFA)", broadcast), ("GVHMR 3D body", mesh),
-            ("G1 retarget (kinematic)", retarget), ("G1 policy + ball (physics)", sim)]
+            ("G1 retarget (kinematic)", retarget), ("G1 RL policy + ball (physics)", sim)]
   frames = []
   for i in range(n):
     row = [label(p[i], t) for t, p in panels]
@@ -102,13 +102,13 @@ def main():
   frames += [frames[-1]] * 6  # brief hold before looping
   to_gif(frames, OUT / "hero.gif", fps=10, width=880)
 
-  ev8 = sorted(glob.glob(str(ROOT / "outputs/eval/*kick_air08_ft_from_air07")))[-1]
+  ev8 = sorted(glob.glob(str(ROOT / "outputs/eval/*ball4_air08")))[-1]
   r8 = read(Path(ev8) / "rollout.mp4")
   start = 2 * cycle  # a mid-episode cycle (robot already in rhythm)
   r8 = r8[start:start + cycle + 10]
   h, w = r8[0].shape[:2]
-  ch, cw = int(h * 0.62), int(h * 0.62 * 16 / 9)  # zoom on the robots (camera follows env 0)
-  y0, x0 = int(h * 0.30), (w - cw) // 2
+  ch, cw = int(h * 0.78), int(h * 0.78 * 16 / 9)  # zoom on the robots, keep the overhead strike in frame
+  y0, x0 = int(h * 0.10), (w - cw) // 2
   r8 = [cv2.resize(f[y0:y0 + ch, x0:x0 + cw], (560, 315), interpolation=cv2.INTER_AREA) for f in r8]
   to_gif(r8, OUT / "sim_real_speed.gif", fps=20, width=480)
 
