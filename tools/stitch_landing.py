@@ -104,7 +104,12 @@ def main():
   print(f"[stitch] {ks} kick + {B} blend + {len(al) - kc - B} close-up frames = {len(qpos)} "
         f"({len(qpos) / fps:.2f} s); yaw offset {np.degrees(dyaw):.1f} deg")
 
-  qpos, phys = rg.physics_root(model, qpos, fps, airtime=a.airtime, pin_after_landing=True, flight_vel="takeoff")
+  # Flight velocity exactly as in the kick-only motion the policy already tracks (fit over the
+  # side clip's own flight frames); estimating it from the run-up's last frames tilted the flight
+  # path by up to 0.26 m at the strike, and the warm-started policy failed right after takeoff.
+  _, kick_phys = rg.physics_root(model, kick.copy(), fps, airtime=a.airtime)
+  v_fl = np.array(kick_phys["flight_vel_per_frame"])
+  qpos, phys = rg.physics_root(model, qpos, fps, airtime=a.airtime, pin_after_landing=True, flight_vel=v_fl)
   print(f"[stitch] physics root: {phys}")
 
   out = Path(a.out)

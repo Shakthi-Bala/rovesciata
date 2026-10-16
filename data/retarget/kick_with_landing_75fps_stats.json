@@ -15,6 +15,10 @@
   "first_ground_contact_after_takeoff": 100,
   "pinned_after_landing": true,
   "com_apex_gain_m": 0.5056510337589625,
-  "com_horizontal_speed": 1.7821471498177766
+  "com_horizontal_speed": 1.801000621302975,
+  "flight_vel_per_frame": [
+   -0.015143165279242796,
+   0.018636660670790613
+  ]
  }
 }

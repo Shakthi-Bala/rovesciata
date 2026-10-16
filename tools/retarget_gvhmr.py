@@ -106,7 +106,9 @@ def physics_root(model, qpos, fps, takeoff=None, airtime=0.8, land_com_z=0.2,
   out[takeoff + 1:, 2] += (z0 + v0 * t - 0.5 * g * t**2) - com[takeoff + 1:, 2]
   if T - takeoff > 3:  # constant horizontal COM velocity, anchored at takeoff
     ts = np.arange(takeoff, T) - takeoff
-    if flight_vel == "takeoff":
+    if isinstance(flight_vel, np.ndarray):  # explicit (e.g. from the un-stitched clip)
+      vel = flight_vel
+    elif flight_vel == "takeoff":
       # Momentum is conserved in flight: carry the run-up's COM velocity at takeoff. (A fit over
       # all later frames breaks once landing/get-up frames follow: 1.85 -> 0.43 m/s at takeoff.)
       k = max(2, int(round(0.06 * fps)))
@@ -148,7 +150,8 @@ def physics_root(model, qpos, fps, takeoff=None, airtime=0.8, land_com_z=0.2,
           "first_ground_contact_after_takeoff": landed[0] if landed else None,
           "pinned_after_landing": bool(pin_after_landing and landed),
           "com_apex_gain_m": float(max(v0, 0) ** 2 / (2 * g)),
-          "com_horizontal_speed": float(np.linalg.norm(vel) * fps) if T - takeoff > 3 else None}
+          "com_horizontal_speed": float(np.linalg.norm(vel) * fps) if T - takeoff > 3 else None,
+          "flight_vel_per_frame": vel.tolist() if T - takeoff > 3 else None}
   return out, info
 
 
