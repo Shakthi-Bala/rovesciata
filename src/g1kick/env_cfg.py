@@ -82,7 +82,8 @@ def goal_spec(half_width: float = 3.66, height: float = 2.44, depth: float = 2.0
   return spec
 
 
-def g1_kick_ball_env_cfg(play: bool = False, fall_penalty: float = 0.0) -> ManagerBasedRlEnvCfg:
+def g1_kick_ball_env_cfg(play: bool = False, fall_penalty: float = 0.0,
+                         getup_bias_prob: float = 0.0) -> ManagerBasedRlEnvCfg:
   """fall_penalty > 0 adds a one-time -fall_penalty reward on early termination. Without it the
   big kick rewards make falling during the landing nearly free (the next episode often starts
   with a fresh kick), so the landing was never learned."""
@@ -115,7 +116,8 @@ def g1_kick_ball_env_cfg(play: bool = False, fall_penalty: float = 0.0) -> Manag
   old = cfg.commands["motion"]
   assert isinstance(old, MotionCommandCfg)
   fields = {k: getattr(old, k) for k in old.__dataclass_fields__}
-  cfg.commands["motion"] = mdp.KickBallMotionCommandCfg(**fields, contact_window_s=0.15)
+  cfg.commands["motion"] = mdp.KickBallMotionCommandCfg(**fields, contact_window_s=0.15,
+                                                        getup_bias_prob=getup_bias_prob)
 
   # Observations: ball terms appended at the END (checkpoint widening relies on it).
   actor = cfg.observations["actor"].terms

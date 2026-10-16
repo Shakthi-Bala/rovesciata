@@ -127,6 +127,19 @@ class KickBallMotionCommand(MotionCommand):
       gstate = torch.cat([gpos, gq[None].repeat(len(env_ids), 1), torch.zeros(len(env_ids), 6, device=self.device)], -1)
       self.goal_entity.write_root_state_to_sim(gstate, env_ids=env_ids)
 
+  def _adaptive_sampling(self, env_ids: torch.Tensor):
+    super()._adaptive_sampling(env_ids)
+    # Bias episode starts toward the get-up: with prob getup_bias_prob, start uniformly between
+    # getup_start_s and the end. The combined policy survived the landing but stayed lying flat
+    # while the reference stood up; adaptive sampling alone rarely started episodes there.
+    p = self.cfg.getup_bias_prob
+    if p > 0 and len(env_ids):
+      lo = min(int(self.cfg.getup_start_s / self._env.step_dt), self.motion.time_step_total - 2)
+      pick = torch.rand(len(env_ids), device=self.device) < p
+      if pick.any():
+        ids = env_ids[pick]
+        self.time_steps[ids] = torch.randint(lo, self.motion.time_step_total - 1, (len(ids),), device=self.device)
+
   def _resample_command(self, env_ids: torch.Tensor):
     super()._resample_command(env_ids)
     self._sample_cross(env_ids)
@@ -232,6 +245,8 @@ class KickBallMotionCommandCfg(MotionCommandCfg):
   goal_height: float = 2.44
   goal_depth: float = 2.0  # net depth; ball anywhere past the line inside the net = goal
   hold_at_end: bool = False  # single-kick evaluation: no wrap/relaunch, ball flies to the goal
+  getup_bias_prob: float = 0.0  # fraction of resets started in [getup_start_s, end] (landing task)
+  getup_start_s: float = 1.33  # touchdown of the stitched kick -> landing -> get-up motion
 
   def build(self, env: ManagerBasedRlEnv) -> KickBallMotionCommand:
     return KickBallMotionCommand(self, env)
