@@ -85,6 +85,12 @@ $MJPY tools/eval_render_local.py --task "$TASK" --checkpoint-file "$CKPT" --moti
   --output-dir "outputs/eval/$(basename "$RUN_DIR")"
 
 EVAL=outputs/eval/$(basename "$RUN_DIR")
+if [[ $TASK == G1-Kick-Ball-Flat ]]; then  # goals need one kick per episode (ball flies to goal)
+  $MJPY tools/eval_render_local.py --task "$TASK" --checkpoint-file "$CKPT" --motion-file "$NPZ" \
+    --output-dir "${EVAL}_single_kick" --single-kick --cam-distance 6 --cam-elevation -14
+  GOALS=$(python3 -c "import json;m=json.load(open('${EVAL}_single_kick/metrics.json'));print(f\"goals {m['goal_rate']:.1%} · on target {m['on_target_rate']:.1%} · strikes {m['kick_contact_rate']:.1%} · shot speed {m['ball_goal_speed_max_mean']:.2f} m/s\")")
+  notify --color green --title "🥅 Single-kick goal eval: $RUN_NAME" "$GOALS" "${EVAL}_single_kick/rollout.mp4"
+fi
 third_party/mjlab/.venv/bin/python tools/plot_training.py --run-dir "$RUN_DIR" --out "$EVAL/training_curves.png"
 notify --color green --title "✅ Stage ${STAGE:-0} done: $RUN_NAME" "$(python3 -c "import json;m=json.load(open('$EVAL/metrics.json'));print('\n'.join(f'{k}: {v:.4g}' if isinstance(v,float) else f'{k}: {v}' for k,v in m.items()))")" \
   "$EVAL/training_curves.png" "$EVAL/rollout.mp4"
