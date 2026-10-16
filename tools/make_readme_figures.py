@@ -146,6 +146,30 @@ def fig_ball(t, theme):
   save(fig, "fig_ball", theme)
 
 
+def fig_goals(t, theme):
+  base = json.loads((ROOT / "outputs/eval/goal6s_base/metrics.json").read_text())
+  shot = json.loads((ROOT / "outputs/eval/goal6s_shots/metrics.json").read_text())
+  fig, axs = plt.subplots(1, 3, figsize=(7.2, 3.3))
+  fig.patch.set_facecolor(t["surface"])
+  lab = ["before", "after"]
+  for ax, key, unit, top in ((axs[0], "on_target_rate", "%", 100), (axs[1], "goal_rate", "%", 100),
+                             (axs[2], "ball_goal_speed_max_mean", "m/s", 4.5)):
+    v = [base[key], shot[key]]
+    if unit == "%":
+      v = [100 * x for x in v]
+    bars(ax, t, lab, v, [t["c2"], t["c1"]], (lambda x: f"{x:.1f}%") if unit == "%" else (lambda x: f"{x:.2f}"))
+    style(ax, t)
+    ax.set_ylim(0, top)
+    ax.set_title({"on_target_rate": "shots on target (%)", "goal_rate": "goals scored (%)",
+                  "ball_goal_speed_max_mean": "shot speed (m/s)"}[key], color=t["ink2"], fontsize=9.5, loc="left")
+  legend(axs[0], t, [("before: speed-only reward", t["c2"], "bar"),
+                     ("after: on-target × power rewards", t["c1"], "bar")], fig=fig)
+  fig.subplots_adjust(top=0.66, bottom=0.1, left=0.05, right=0.99, wspace=0.3)
+  title(fig, t, "Aiming the overhead kick: 0.8% → 42% goals",
+        "Single kick per episode at real speed, goal 11 m behind the kicker, 256 simulated episodes")
+  save(fig, "fig_goals", theme)
+
+
 def fig_physics_root(t, theme):
   fps = 75.0
   raw = np.loadtxt(SCRATCH / "raw_75fps.csv", delimiter=",")
@@ -169,12 +193,49 @@ def fig_physics_root(t, theme):
   save(fig, "fig_physics_root", theme)
 
 
+def fig_goals(t, theme):
+  base = json.loads((ROOT / "outputs/eval/goal6s_base/metrics.json").read_text())
+  shots = json.loads((ROOT / "outputs/eval/goal6s_shots/metrics.json").read_text())
+  fig, axs = plt.subplots(1, 2, figsize=(7.2, 3.4), gridspec_kw={"width_ratios": [2, 1]})
+  fig.patch.set_facecolor(t["surface"])
+  cats = ["goals scored", "shots on target"]
+  x = np.arange(len(cats))
+  w = 0.34
+  for off, m, col in ((-w / 2, base, t["c2"]), (w / 2, shots, t["c1"])):
+    vals = [100 * m["goal_rate"], 100 * m["on_target_rate"]]
+    b = axs[0].bar(x + off, vals, width=w, color=col, edgecolor=t["surface"], linewidth=2)
+    for rect, v in zip(b, vals):
+      axs[0].text(rect.get_x() + rect.get_width() / 2, rect.get_height(), f"{v:.1f}%", ha="center", va="bottom",
+                  color=t["ink"], fontsize=9.5, fontweight="bold")
+  axs[0].set_xticks(x, cats)
+  style(axs[0], t, ylabel="share of single-kick episodes (%)")
+  axs[0].set_ylim(0, 85)
+  bars(axs[1], t, ["before", "after"], [base["ball_goal_speed_max_mean"], shots["ball_goal_speed_max_mean"]],
+       [t["c2"], t["c1"]], lambda v: f"{v:.2f} m/s")
+  style(axs[1], t, ylabel="shot speed toward goal (m/s)")
+  axs[1].set_ylim(0, 4.2)
+  legend(axs[0], t, [("before: speed-only shot reward", t["c2"], "bar"),
+                     ("after: on-target + power rewards", t["c1"], "bar")], fig=fig)
+  fig.subplots_adjust(top=0.68, bottom=0.12, left=0.09, right=0.99, wspace=0.3)
+  title(fig, t, "Aiming for the goal: from 0.8% to 42% goals",
+        "One real-speed kick per episode, 256 episodes; goals counted from the simulated ball crossing the line")
+  save(fig, "fig_goals", theme)
+
+
 if __name__ == "__main__":
   OUT.mkdir(parents=True, exist_ok=True)
   plt.rcParams.update({"font.family": "DejaVu Sans"})
+  import sys
+
+  only = sys.argv[1:]  # e.g. `fig_goals` to rebuild one chart (the tensorboard ones are slow)
   for theme, t in THEMES.items():
+    if only:
+      for name in only:
+        globals()[name](t, theme)
+      continue
     fig_curriculum(t, theme)
     fig_training(t, theme)
     fig_ball(t, theme)
     fig_physics_root(t, theme)
+    fig_goals(t, theme)
   print("wrote", sorted(p.name for p in OUT.glob("fig_*.png")))

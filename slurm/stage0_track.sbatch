@@ -87,7 +87,7 @@ $MJPY tools/eval_render_local.py --task "$TASK" --checkpoint-file "$CKPT" --moti
 EVAL=outputs/eval/$(basename "$RUN_DIR")
 if [[ $TASK == G1-Kick-Ball-Flat ]]; then  # goals need one kick per episode (ball flies to goal)
   $MJPY tools/eval_render_local.py --task "$TASK" --checkpoint-file "$CKPT" --motion-file "$NPZ" \
-    --output-dir "${EVAL}_single_kick" --single-kick --cam-distance 6 --cam-elevation -14
+    --output-dir "${EVAL}_single_kick" --single-kick --flight-time-s 5 --seed 7
   GOALS=$(python3 -c "import json;m=json.load(open('${EVAL}_single_kick/metrics.json'));print(f\"goals {m['goal_rate']:.1%} · on target {m['on_target_rate']:.1%} · strikes {m['kick_contact_rate']:.1%} · shot speed {m['ball_goal_speed_max_mean']:.2f} m/s\")")
   notify --color green --title "🥅 Single-kick goal eval: $RUN_NAME" "$GOALS" "${EVAL}_single_kick/rollout.mp4"
 fi

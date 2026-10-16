@@ -17,6 +17,7 @@ physics-based control policy with deep reinforcement learning, including the cro
 |---|---|
 | **Real-speed bicycle kick** | **87.9%** of 10 s evaluation episodes completed (~8 consecutive kicks each) with the real 0.8 s airtime, vs **0%** when trained from scratch: an airtime curriculum made it learnable |
 | **Overhead strike on a crossed ball, at real speed** | **88.7%** of episodes strike a lofted cross inside a ±0.15 s window with the real 0.8 s jump; reward shaping took strikes from 19.5% to 90.6% |
+| **Goals in simulation** | Single real-speed kicks score **41.8%** of the time into a FIFA-size goal 11 m away (from 0.8%): an on-target reward on the predicted ball path plus a power reward that only counts aimed shots |
 | **No mocap, one camera** | Monocular 3D reconstruction from a moving, zooming broadcast camera, fixed with physics: slow-motion detection, contact-pinned run-up, ballistic flight |
 | **Scale** | 4096 parallel MuJoCo-Warp environments on one GPU, ~127k sim steps/s; each policy trains in ~1–1.5 h |
 
@@ -81,6 +82,30 @@ flowchart LR
 <sub>256 evaluation episodes of 10 s each (~8 kick cycles). Success = no early termination.
 ¹ Root-relative mean per-body position error. Ball strikes = episodes with a kicking-foot/ball
 contact inside the strike window. Ball → goal = mean of the max ball speed toward the goal.</sub>
+
+### Scoring goals
+
+<p align="center">
+  <img src="docs/media/goal.gif" alt="Side view: the G1 performs the bicycle kick, the ball travels across the pitch and into the goal 11 m away" width="85%">
+</p>
+<p align="center"><sub>One real-speed kick, side view: overhead strike, the ball travels 11 m into the goal (rendered without the reference ghost).</sub></p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/fig_goals_dark.png">
+  <img src="docs/media/fig_goals_light.png" alt="Bar charts: goals rise from 0.8% to 41.8%, shots on target from 10.2% to 67.6%, and shot speed from 1.66 to 3.33 m/s after adding on-target and power rewards" width="100%">
+</picture>
+
+A FIFA-size goal (7.32 × 2.44 m) stands 11 m behind the strike point, roughly where it was in
+Turin. During training, a ballistic + bounce prediction of where the ball will cross the goal line
+drives two rewards: **on target** (Gaussian in the miss distance to the goal mouth) and **power ×
+on target** (speed toward goal up to 15 m/s, counted only for aimed shots). Goals are then measured
+in simulation: one kick per episode, the reference held at its last frame, and the ball left to fly
+for 5 s; a goal counts only if the simulated ball crosses the line between the posts and under the bar.
+
+| Single kick, 256 episodes | Strikes | On target | Goals | Goals given a strike | Shot speed |
+|---|---|---|---|---|---|
+| Before (speed-toward-goal reward) | 90.6% | 10.2% | 0.8% | 0.9% | 1.66 m/s |
+| **After (on-target + power rewards)** | 85.2% | **67.6%** | **41.8%** | **49.1%** | **3.33 m/s** |
 
 ## Engineering challenges solved
 
@@ -154,8 +179,9 @@ Written for a SLURM cluster (WPI Turing): MuJoCo renders with OSMesa
 - [x] Motion-tracking policy at the real airtime (curriculum)
 - [x] Crossed ball + overhead strike (0.6 s airtime)
 - [x] Ball task carried up the curriculum to the real 0.8 s airtime (88.7% strikes)
-- [ ] Harder, more accurate shots (ball speed 4–7 m/s today; a real volley is 20+ m/s)
-- [ ] Goal frame + scoring metric; landing from the close-up angle
+- [x] Goal frame + simulated goals metric; aimed shots: 0.8% → 41.8% goals
+- [ ] Harder shots (3.3 m/s today; Ronaldo's was a volley at 20+ m/s); physical posts + keeper
+- [ ] Landing from the close-up angle
 - [ ] The full move: Ronaldo → Vázquez → Carvajal's cross → bicycle kick → Juventus fans applauding
 
 ## Credits

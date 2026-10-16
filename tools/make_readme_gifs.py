@@ -113,5 +113,17 @@ def main():
   to_gif(r8, OUT / "sim_real_speed.gif", fps=20, width=480)
 
 
+def goal_gif():
+  """Side-on single-kick goal (tools/eval_render_local.py --single-kick --goal-cam, a scoring env)."""
+  fr = read(ROOT / "outputs/eval/goalcam_pass3/rollout.mp4")
+  h, w = fr[0].shape[:2]
+  fr = [cv2.resize(f[int(h * 0.14):int(h * 0.92)], (640, int(640 * 0.78 * h / w)), interpolation=cv2.INTER_AREA)
+        for f in fr[::3]]  # 50 Hz -> ~1.5x real time at 25 fps
+  fr += [fr[-1]] * 10
+  to_gif(fr, OUT / "goal.gif", fps=25, width=640)
+
+
 if __name__ == "__main__":
-  main()
+  import sys
+
+  goal_gif() if "--goal-only" in sys.argv else (main(), goal_gif())

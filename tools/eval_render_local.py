@@ -55,6 +55,10 @@ def main(
   cam_distance: float | None = None,
   cam_azimuth: float | None = None,
   cam_elevation: float | None = None,
+  seed: int | None = None,
+  render_env: int = 0,
+  extra_envs: int | None = None,
+  goal_cam: bool = False,
 ):
   """Evaluate a tracking checkpoint from the motion start and render env 0.
 
@@ -73,6 +77,10 @@ def main(
       goals are counted from the simulated ball crossing the goal line.
     flight_time_s: Extra episode time after the motion ends (single_kick).
     cam_distance / cam_azimuth / cam_elevation: Override the render camera.
+    seed: Env seed (same seed -> same rollouts, so a scoring env can be re-rendered).
+    render_env: Env index that is rendered (and whose episode defines the video length).
+    extra_envs: Neighbouring envs drawn around render_env (0 = clean single robot).
+    goal_cam: Ball task: fixed side-on camera centred between the strike point and the goal.
   """
   configure_torch_backends()
   out = Path(output_dir)
@@ -99,6 +107,13 @@ def main(
     n_frames = np.load(motion_cmd.motion_file)["joint_pos"].shape[0]
     motion_cmd.hold_at_end = True
     env_cfg.episode_length_s = n_frames * env_cfg.decimation * env_cfg.sim.mujoco.timestep + flight_time_s
+  if goal_cam:  # the reference ghost would also draw a translucent copy of the goal entity
+    motion_cmd.debug_vis = False
+  if seed is not None:
+    env_cfg.seed = seed
+  env_cfg.viewer.env_idx = render_env
+  if extra_envs is not None:
+    env_cfg.viewer.max_extra_envs = extra_envs
   for k, v in (("distance", cam_distance), ("azimuth", cam_azimuth), ("elevation", cam_elevation)):
     if v is not None:
       setattr(env_cfg.viewer, k, v)
@@ -112,13 +127,26 @@ def main(
   policy = runner.get_inference_policy(device=device)
 
   command = cast(MotionCommand, env.command_manager.get_term("motion"))
+  if goal_cam and hasattr(command, "goal_center_m"):
+    import math
+
+    import mujoco
+
+    cam = env._offline_renderer._cam
+    cam.type = mujoco.mjtCamera.mjCAMERA_FREE
+    mid = 0.55 * command.contact_point_m + 0.45 * command.goal_center_m + env.scene.env_origins[render_env]
+    cam.lookat[:] = [float(mid[0]), float(mid[1]), 0.9]
+    gd = command.goal_dir
+    cam.azimuth = math.degrees(math.atan2(float(gd[1]), float(gd[0]))) + 90.0  # side-on
+    cam.elevation = cam_elevation if cam_elevation is not None else -12.0
+    cam.distance = cam_distance if cam_distance is not None else 9.0
   acc: dict[str, list[torch.Tensor]] = {
     k: [] for k in ("mpkpe", "r_mpkpe", "joint_vel_error", "ee_pos_error", "ee_ori_error")
   }
   actives: list[torch.Tensor] = []
   done_envs = torch.zeros(num_envs, dtype=torch.bool, device=device)
   success = torch.zeros(num_envs, dtype=torch.bool, device=device)
-  env0_done = False
+  env0_done = False  # (the rendered env, render_env)
   frames = [env.render()]
   has_ball = hasattr(command, "kicked")
   kick_any = torch.zeros(num_envs, dtype=torch.bool, device=device)
@@ -171,7 +199,7 @@ def main(
     done_envs |= newly_done
 
     if not env0_done:
-      if bool(newly_done[0]):
+      if bool(newly_done[render_env]):
         env0_done = True  # don't render the post-reset frame
       else:
         frames.append(env.render())
@@ -181,11 +209,14 @@ def main(
   metrics = {"success_rate": success.float().mean().item(), **metrics}
   if has_ball:
     metrics["kick_contact_rate"] = kick_any.float().mean().item()
-    metrics["ball_goal_speed_max_mean"] = goal_speed_max.mean().item()
+    metrics["ball_goal_speed_max_mean"] = torch.nanmean(goal_speed_max).item()
+    metrics["nan_envs"] = int(torch.isnan(goal_speed_max).sum().item())
     if single_kick:
       metrics["goal_rate"] = goals.float().mean().item()
       metrics["on_target_rate"] = on_target.float().mean().item()
       metrics["goal_rate_given_strike"] = (goals & kick_any).float().sum().item() / max(kick_any.sum().item(), 1)
+      metrics["render_env_goal"] = bool(goals[render_env])
+      metrics["scoring_envs"] = torch.nonzero(goals).flatten().tolist()[:50]
   metrics["env0_success"] = bool(success[0])
   metrics["env0_frames"] = len(frames)
 
