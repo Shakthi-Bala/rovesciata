@@ -59,6 +59,8 @@ def main(
   render_env: int = 0,
   extra_envs: int | None = None,
   goal_cam: bool = False,
+  dump_states: bool = False,
+  no_video: bool = False,
 ):
   """Evaluate a tracking checkpoint from the motion start and render env 0.
 
@@ -78,6 +80,9 @@ def main(
     flight_time_s: Extra episode time after the motion ends (single_kick).
     cam_distance / cam_azimuth / cam_elevation: Override the render camera.
     seed: Env seed (same seed -> same rollouts, so a scoring env can be re-rendered).
+    dump_states: Save render_env's qpos per step + the compiled model (states.npz, model.mjb)
+      for offline rendering (tools/blender_render.py).
+    no_video: Skip the OSMesa video (with dump_states: fast state export only).
     render_env: Env index that is rendered (and whose episode defines the video length).
     extra_envs: Neighbouring envs drawn around render_env (0 = clean single robot).
     goal_cam: Ball task: fixed side-on camera centred between the strike point and the goal.
@@ -118,7 +123,8 @@ def main(
     if v is not None:
       setattr(env_cfg.viewer, k, v)
 
-  env = ManagerBasedRlEnv(cfg=env_cfg, device=device, render_mode="rgb_array")
+  env = ManagerBasedRlEnv(cfg=env_cfg, device=device, render_mode=None if no_video else "rgb_array")
+  render = (lambda: None) if no_video else env.render
   vec_env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
 
   runner_cls = load_runner_cls(task) or MjlabOnPolicyRunner
@@ -147,7 +153,8 @@ def main(
   done_envs = torch.zeros(num_envs, dtype=torch.bool, device=device)
   success = torch.zeros(num_envs, dtype=torch.bool, device=device)
   env0_done = False  # (the rendered env, render_env)
-  frames = [env.render()]
+  frames = [render()]
+  qpos = [env.sim.data.qpos[render_env].detach().cpu().clone()]
   has_ball = hasattr(command, "kicked")
   kick_any = torch.zeros(num_envs, dtype=torch.bool, device=device)
   goal_speed_max = torch.zeros(num_envs, device=device)
@@ -202,7 +209,8 @@ def main(
       if bool(newly_done[render_env]):
         env0_done = True  # don't render the post-reset frame
       else:
-        frames.append(env.render())
+        frames.append(render())
+        qpos.append(env.sim.data.qpos[render_env].detach().cpu().clone())
 
   steps = torch.stack(actives).sum(0).clamp(min=1)
   metrics = {k: (torch.stack(v).sum(0) / steps).mean().item() for k, v in acc.items()}
@@ -221,11 +229,23 @@ def main(
   metrics["env0_frames"] = len(frames)
 
   fps = round(1.0 / env.step_dt)
-  mediapy.write_video(out / "rollout.mp4", frames, fps=fps)
+  if not no_video:
+    mediapy.write_video(out / "rollout.mp4", frames, fps=fps)
+  if dump_states:
+    import mujoco
+    import numpy as np
+
+    mujoco.mj_saveModel(env.sim.mj_model, str(out / "model.mjb"), None)
+    extra = {}
+    for k in ("contact_point_m", "goal_center_m", "goal_dir"):
+      if hasattr(command, k):
+        extra[k] = torch.as_tensor(getattr(command, k)).detach().cpu().numpy()
+    np.savez(out / "states.npz", qpos=torch.stack(qpos).numpy(), dt=env.step_dt,
+             env_origin=env.scene.env_origins[render_env].cpu().numpy(), **extra)
   (out / "metrics.json").write_text(json.dumps(metrics, indent=2))
   for k, v in metrics.items():
     print(f"  {k}: {v}")
-  print(f"[eval_render_local] wrote {out/'rollout.mp4'} and {out/'metrics.json'}")
+  print(f"[eval_render_local] wrote {out} (rollout.mp4/metrics.json{'/states.npz' if dump_states else ''})")
   vec_env.close()
 
 

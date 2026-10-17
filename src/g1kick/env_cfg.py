@@ -5,6 +5,8 @@ ball observations (appended LAST so a Stage 2 policy can be widened with zero we
 see tools/expand_checkpoint.py), and kick rewards on top of the unchanged tracking rewards.
 """
 
+import math
+
 import mujoco
 
 from mjlab.entity import EntityCfg
@@ -71,14 +73,21 @@ def goal_spec(half_width: float = 3.66, height: float = 2.44, depth: float = 2.0
     bar(f"top_{nm}", (0, sgn * w, h), (d, sgn * w, 0.6 * h), radius=0.03)
     bar(f"back_{nm}", (d, sgn * w, 0), (d, sgn * w, 0.6 * h), radius=0.03)
   bar("back_top", (d, -w, 0.6 * h), (d, w, 0.6 * h), radius=0.03)
-  body.add_geom(name="net_back", type=mujoco.mjtGeom.mjGEOM_BOX, pos=(d, 0, 0.3 * h), size=(0.01, w, 0.3 * h),
-                rgba=net, contype=GOAL_BIT, conaffinity=GOAL_BIT, mass=2000.0)
-  body.add_geom(name="net_top", type=mujoco.mjtGeom.mjGEOM_BOX, pos=(d / 2, 0, 0.8 * h),
-                size=(d / 2, w, 0.01), euler=(0, -0.38, 0), rgba=net, contype=GOAL_BIT, conaffinity=GOAL_BIT,
-                mass=2000.0)
+  # Nets: soft, heavily damped contact (priority 2 overrides the ball's bouncy params; a 15 m/s
+  # shot comes back at ~1 m/s instead of 11 m/s). Boxes are 0.3 m thick, growing outward from the
+  # inner face, so a fast ball can't tunnel through.
+  net_kw = dict(rgba=net, contype=GOAL_BIT, conaffinity=GOAL_BIT, mass=2000.0, priority=2, solref=(-2000.0, -120.0))
+  t = 0.15  # half-thickness
+  body.add_geom(name="net_back", type=mujoco.mjtGeom.mjGEOM_BOX, pos=(d + t, 0, 0.3 * h), size=(t, w, 0.3 * h),
+                **net_kw)
+  slope = math.atan2(0.4 * h, d)  # roof net: crossbar (0, h) down to the back frame (d, 0.6 h)
+  body.add_geom(name="net_top", type=mujoco.mjtGeom.mjGEOM_BOX,
+                pos=(d / 2 + t * math.sin(slope), 0, 0.8 * h + t * math.cos(slope)),
+                size=(math.hypot(d, 0.4 * h) / 2, w, t),
+                quat=(math.cos(slope / 2), 0, math.sin(slope / 2), 0), **net_kw)  # (euler= is ignored)
   for sgn, nm in ((-1, "l"), (1, "r")):  # side nets
-    body.add_geom(name=f"net_{nm}", type=mujoco.mjtGeom.mjGEOM_BOX, pos=(d / 2, sgn * w, 0.4 * h),
-                  size=(d / 2, 0.01, 0.4 * h), rgba=net, contype=GOAL_BIT, conaffinity=GOAL_BIT, mass=2000.0)
+    body.add_geom(name=f"net_{nm}", type=mujoco.mjtGeom.mjGEOM_BOX, pos=(d / 2, sgn * (w + t), 0.4 * h),
+                  size=(d / 2, t, 0.4 * h), **net_kw)
   return spec
 
 
