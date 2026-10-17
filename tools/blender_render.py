@@ -1,15 +1,17 @@
-"""Photoreal Cycles render of a dumped rollout: G1 meshes, ball and goal on a football pitch.
+"""Broadcast-style Cycles video of a dumped rollout: the G1, ball and goal from the simulation in a
+procedural night-match stadium (tools/blender_stadium.py), cut like a TV goal: live wide shot,
+then slow-motion replays from three angles.
 
   # 1. states:  eval_render_local.py ... --dump-states --no-video --output-dir outputs/eval/<run>
   # 2. scene:   third_party/mjlab/.venv/bin/python tools/export_blender_scene.py outputs/eval/<run>
   # 3. render (GPU node; see slurm/blender_render.sbatch):
   blender -b --factory-startup -P tools/blender_render.py -- \
-      --scene outputs/eval/<run>/blender --out outputs/blender/<name> [--frames 0:140] [--still 60]
+      --scene outputs/eval/<run>/blender --out outputs/blender/<name> [--preview] [--only live]
 
-The pitch, lines and net are built here in the goal's frame (x = into the goal, goal line at x = 0,
-so the strike point 11 m out sits on the penalty spot); robot, ball and goal posts come from the
-simulation. The camera is a panning broadcast camera: tight on the robot for the kick, then it
-follows the ball and widens until the ball is in the net.
+Nothing is animated by hand: every robot link, the ball and the goal follow the simulated states
+(50 Hz), keyframed linearly so slow-motion shots sample them at sub-frames. The stadium is built in
+the goal's frame (goal line x = 0, field toward -x), so the strike point 11 m out sits on the
+penalty spot. Output: PNG frames at 50 fps + shots.json (cut points, for the REPLAY caption).
 """
 
 import argparse
@@ -18,21 +20,25 @@ import math
 import sys
 from pathlib import Path
 
-import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Quaternion, Vector
+from mathutils import Matrix, Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import blender_stadium  # noqa: E402
+
+FPS = 50  # output frame rate (= sim rate, so real-time shots step one sim frame per frame)
 
 
 def args():
   ap = argparse.ArgumentParser()
   ap.add_argument("--scene", type=Path, required=True)
   ap.add_argument("--out", type=Path, required=True)
-  ap.add_argument("--frames", default=None, help="sim frames a:b (default: start .. ball in net + 0.6 s)")
-  ap.add_argument("--still", type=int, default=None, help="render only this sim frame (look-dev)")
-  ap.add_argument("--samples", type=int, default=96)
-  ap.add_argument("--res", default="1280x720")
-  ap.add_argument("--slowmo", type=float, default=2.0, help="playback slow-down (sim 50 Hz -> video fps)")
+  ap.add_argument("--samples", type=int, default=128)
+  ap.add_argument("--res", default="1920x1080")
+  ap.add_argument("--preview", action="store_true", help="one still per shot (look-dev)")
+  ap.add_argument("--only", default=None, help="comma-separated shot names")
+  ap.add_argument("--exposure", type=float, default=-0.6)
   ap.add_argument("--cpu", action="store_true")
   return ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
@@ -58,42 +64,6 @@ def node(nt, kind, **inputs):
     else:
       n.inputs[k].default_value = v
   return n
-
-
-def grass_material():
-  m, b = principled("grass", (0.1, 0.3, 0.07), rough=0.85)
-  nt = m.node_tree
-  L = nt.links
-  tc = node(nt, "ShaderNodeTexCoord")
-  # mowing stripes parallel to the goal line: 5.5 m bands along pitch x (object coords)
-  sep = node(nt, "ShaderNodeSeparateXYZ")
-  L.new(tc.outputs["Object"], sep.inputs[0])
-  div = node(nt, "ShaderNodeMath", _operation="DIVIDE")
-  div.inputs[1].default_value = 5.5
-  L.new(sep.outputs["X"], div.inputs[0])
-  flo = node(nt, "ShaderNodeMath", _operation="FLOOR")
-  L.new(div.outputs[0], flo.inputs[0])
-  mod = node(nt, "ShaderNodeMath", _operation="FLOORED_MODULO")
-  mod.inputs[1].default_value = 2.0
-  L.new(flo.outputs[0], mod.inputs[0])
-  noise = node(nt, "ShaderNodeTexNoise", Scale=0.6, Detail=6.0)
-  L.new(tc.outputs["Object"], noise.inputs["Vector"])
-  mix = node(nt, "ShaderNodeMix", _data_type="RGBA")
-  mix.inputs["A"].default_value = (0.045, 0.17, 0.03, 1)
-  mix.inputs["B"].default_value = (0.06, 0.21, 0.035, 1)
-  L.new(mod.outputs[0], mix.inputs["Factor"])
-  mix2 = node(nt, "ShaderNodeMix", _data_type="RGBA", _blend_type="MULTIPLY")
-  mix2.inputs["Factor"].default_value = 0.25
-  L.new(mix.outputs["Result"], mix2.inputs["A"])
-  L.new(noise.outputs["Color"], mix2.inputs["B"])
-  L.new(mix2.outputs["Result"], b.inputs["Base Color"])
-  fine = node(nt, "ShaderNodeTexNoise", Scale=400.0, Detail=2.0)
-  L.new(tc.outputs["Object"], fine.inputs["Vector"])
-  bump = node(nt, "ShaderNodeBump", Strength=0.35, Distance=0.02)
-  L.new(fine.outputs["Fac"], bump.inputs["Height"])
-  L.new(bump.outputs["Normal"], b.inputs["Normal"])
-  b.inputs["Specular IOR Level"].default_value = 0.25
-  return m
 
 
 def ball_material():
@@ -180,40 +150,6 @@ def mesh_obj(name, verts, faces, uvs=None, mat=None, parent=None):
   return ob
 
 
-def strip(p0, p1, w):
-  """Quad (4 verts) for a line from p0 to p1 of width w on the ground (pitch frame)."""
-  p0, p1 = np.array(p0, float), np.array(p1, float)
-  d = (p1 - p0) / np.linalg.norm(p1 - p0)
-  n = np.array([-d[1], d[0]]) * w / 2
-  return [(*(p0 + n), 0), (*(p1 + n), 0), (*(p1 - n), 0), (*(p0 - n), 0)]
-
-
-def pitch_lines(parent, mat):
-  """Penalty-area markings (IFAB): goal line x = 0, field toward -x."""
-  w, z = 0.12, 0.004
-  segs = [((0, -34), (0, 34)),
-          ((0, -9.16), (-5.5, -9.16)), ((-5.5, -9.16), (-5.5, 9.16)), ((-5.5, 9.16), (0, 9.16)),
-          ((0, -20.16), (-16.5, -20.16)), ((-16.5, -20.16), (-16.5, 20.16)), ((-16.5, 20.16), (0, 20.16))]
-  verts, faces = [], []
-  for a, b in segs:
-    q = strip(a, b, w)
-    faces.append([len(verts) + i for i in range(4)])
-    verts += q
-  # penalty arc (radius 9.15 around the spot, outside the box) + spot
-  a0 = math.acos(5.5 / 9.15)
-  angs = np.linspace(math.pi - a0, math.pi + a0, 40)
-  for r_in, r_out, (cx, cy), angles in ((9.15 - w / 2, 9.15 + w / 2, (-11, 0), angs),
-                                        (0, 0.11, (-11, 0), np.linspace(0, 2 * math.pi, 25))):
-    for t0, t1 in zip(angles[:-1], angles[1:]):
-      q = [(cx + r_out * math.cos(t0), cy + r_out * math.sin(t0), 0), (cx + r_out * math.cos(t1), cy + r_out * math.sin(t1), 0),
-           (cx + r_in * math.cos(t1), cy + r_in * math.sin(t1), 0), (cx + r_in * math.cos(t0), cy + r_in * math.sin(t0), 0)]
-      faces.append([len(verts) + i for i in range(4)])
-      verts += q
-  ob = mesh_obj("lines", verts, faces, mat=mat, parent=parent)
-  ob.location.z = z
-  return ob
-
-
 def goal_net(parent, mat, w=3.66, h=2.44, d=2.0, back=0.6):
   hb = back * h
   panels = {
@@ -227,117 +163,6 @@ def goal_net(parent, mat, w=3.66, h=2.44, d=2.0, back=0.6):
     ob = mesh_obj(name, verts, [[0, 1, 2, 3]], uvs=[uvf(v) for v in verts], mat=mat, parent=parent)
     # subdivide so the net can sag a little (simple, static)
     ob.modifiers.new("solid", "SOLIDIFY").thickness = 0.004
-
-
-def crowd_material():
-  """Seen from the pitch a crowd is a speckle of shirts and faces: tiny Voronoi cells, random
-  colours, darkened, with a faint glow so the stands read in the dark."""
-  m, b = principled("crowd", (0.1, 0.1, 0.1), rough=0.9)
-  nt = m.node_tree
-  L = nt.links
-  tc = node(nt, "ShaderNodeTexCoord")
-  vor = node(nt, "ShaderNodeTexVoronoi", Scale=9.0)
-  L.new(tc.outputs["Object"], vor.inputs["Vector"])
-  hsv = node(nt, "ShaderNodeHueSaturation", Saturation=0.7, Value=0.16)
-  L.new(vor.outputs["Color"], hsv.inputs["Color"])
-  # seating tiers: darker band every 0.85 m of height
-  sep = node(nt, "ShaderNodeSeparateXYZ")
-  L.new(tc.outputs["Object"], sep.inputs[0])
-  tier = node(nt, "ShaderNodeTexWave", _wave_type="BANDS", _bands_direction="Z", Scale=0.0, Distortion=0.0)
-  wave_in = node(nt, "ShaderNodeCombineXYZ")
-  L.new(sep.outputs["Z"], wave_in.inputs["Z"])
-  sc_ = node(nt, "ShaderNodeVectorMath", _operation="SCALE")
-  sc_.inputs["Scale"].default_value = 1.0 / 0.85 / 6.0
-  L.new(wave_in.outputs[0], sc_.inputs[0])
-  L.new(sc_.outputs[0], tier.inputs["Vector"])
-  tier.inputs["Scale"].default_value = 1.0
-  shade = node(nt, "ShaderNodeMix", _data_type="RGBA", _blend_type="MULTIPLY")
-  shade.inputs["Factor"].default_value = 0.25
-  L.new(hsv.outputs["Color"], shade.inputs["A"])
-  L.new(tier.outputs["Color"], shade.inputs["B"])
-  hsv = shade
-  L.new(shade.outputs["Result"], b.inputs["Base Color"])
-  L.new(hsv.outputs["Result"], b.inputs["Emission Color"])
-  b.inputs["Emission Strength"].default_value = 0.04
-  return m
-
-
-def ellipse_ring(name, cx, rx0, ry0, z0, rx1, ry1, z1, mat, parent, n=160):
-  verts, faces = [], []
-  for i in range(n):
-    t = 2 * math.pi * i / n
-    verts += [(cx + rx0 * math.cos(t), ry0 * math.sin(t), z0), (cx + rx1 * math.cos(t), ry1 * math.sin(t), z1)]
-  for i in range(n):
-    j = (i + 1) % n
-    faces.append([2 * i, 2 * j, 2 * j + 1, 2 * i + 1])
-  return mesh_obj(name, verts, faces, mat=mat, parent=parent)
-
-
-def stadium(parent, half_len=52.5, half_wid=34.0):
-  """Pitch centre at x = -half_len in the goal frame. Stands as an elliptical bowl, LED boards,
-  roof edge, and four floodlight banks aimed at this penalty area."""
-  cx = -half_len
-  ellipse_ring("stands", cx, half_len + 14, half_wid + 10, 1.2, half_len + 55, half_wid + 48, 30.0, crowd_material(), parent)
-  ellipse_ring("stands_wall", cx, half_len + 14, half_wid + 10, 0.0, half_len + 14, half_wid + 10, 1.2,
-               principled("wall", (0.05, 0.06, 0.08), rough=0.6)[0], parent)
-  roof, _ = principled("roof", (0.03, 0.03, 0.035), rough=0.5)
-  ellipse_ring("roof", cx, half_len + 52, half_wid + 45, 30.0, half_len + 42, half_wid + 33, 34.0, roof, parent)
-  # LED advertising boards, 4 m behind the goal line and along the touchlines
-  led = bpy.data.materials.new("led")
-  led.use_nodes = True
-  bl = led.node_tree.nodes["Principled BSDF"]
-  nt = led.node_tree
-  tc = node(nt, "ShaderNodeTexCoord")
-  wave = node(nt, "ShaderNodeTexWave", Scale=0.25, Distortion=0.0)
-  nt.links.new(tc.outputs["Object"], wave.inputs["Vector"])
-  ramp = nt.nodes.new("ShaderNodeValToRGB")
-  ramp.color_ramp.interpolation = "CONSTANT"
-  ramp.color_ramp.elements[0].color = (0.01, 0.03, 0.18, 1)
-  ramp.color_ramp.elements[1].position = 0.8
-  ramp.color_ramp.elements[1].color = (0.25, 0.55, 0.9, 1)
-  nt.links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
-  nt.links.new(ramp.outputs["Color"], bl.inputs["Base Color"])
-  nt.links.new(ramp.outputs["Color"], bl.inputs["Emission Color"])
-  bl.inputs["Emission Strength"].default_value = 0.8
-  boards = [((4.0, -30.0), (4.0, 30.0)), ((0.0, -half_wid - 4), (-2 * half_len, -half_wid - 4)),
-            ((0.0, half_wid + 4), (-2 * half_len, half_wid + 4))]
-  verts, faces = [], []
-  for (x0, y0), (x1, y1) in boards:
-    k = len(verts)
-    verts += [(x0, y0, 0), (x1, y1, 0), (x1, y1, 0.9), (x0, y0, 0.9)]
-    faces.append([k, k + 1, k + 2, k + 3])
-  mesh_obj("boards", verts, faces, mat=led, parent=parent)
-  # even floodlit pitch: a big overhead panel, invisible to the camera (floodlights below give shadows)
-  fill = bpy.data.objects.new("fill", bpy.data.lights.new("fill", "AREA"))
-  fill.data.shape = "RECTANGLE"
-  fill.data.size, fill.data.size_y = 2 * half_len, 2 * half_wid
-  fill.data.energy = 1.2e4
-  fill.visible_camera = False
-  bpy.context.scene.collection.objects.link(fill)
-  fill.parent = parent
-  fill.location = (cx, 0.0, 45.0)
-  # floodlights on the roof edge, aimed at the penalty area
-  aim = Vector((-11.0, 0.0, 0.0))
-  for i, (lx, ly) in enumerate(((cx + 50, -half_wid - 40), (cx + 50, half_wid + 40),
-                                (cx - 10, -half_wid - 42), (cx - 10, half_wid + 42))):
-    light = bpy.data.objects.new(f"flood{i}", bpy.data.lights.new(f"flood{i}", "AREA"))
-    light.data.shape = "RECTANGLE"
-    light.data.size, light.data.size_y = 14.0, 3.0
-    light.data.energy = 2.2e5
-    light.data.color = (1.0, 0.97, 0.92)
-    bpy.context.scene.collection.objects.link(light)
-    light.parent = parent
-    light.location = (lx, ly, 34.0)
-    light.rotation_euler = (Vector((lx, ly, 34.0)) - aim).to_track_quat("Z", "Y").to_euler()
-    strip_ob = mesh_obj(f"flood_panel{i}", [(-7, -1.5, 0), (7, -1.5, 0), (7, 1.5, 0), (-7, 1.5, 0)], [[0, 1, 2, 3]])
-    strip_ob.parent = light
-    glow = bpy.data.materials.new(f"glow{i}")
-    glow.use_nodes = True
-    gb = glow.node_tree.nodes["Principled BSDF"]
-    gb.inputs["Emission Color"].default_value = (1, 0.97, 0.92, 1)
-    gb.inputs["Emission Strength"].default_value = 40.0
-    strip_ob.data.materials.append(glow)
-    strip_ob.visible_shadow = False
 
 
 def capsule(name, radius, half, mat):
@@ -381,6 +206,53 @@ def smooth_track(p, k=7):
   return out
 
 
+
+
+def look_at(cam, loc, target):
+  cam.location = Vector(loc)
+  cam.rotation_mode = "QUATERNION"
+  cam.rotation_quaternion = (Vector(target) - Vector(loc)).to_track_quat("-Z", "Y")
+
+
+def damped(points, tau_frames):
+  """Exponential smoothing forward and backward (zero lag): a steady camera operator."""
+  out = points.copy()
+  a = 1.0 / max(tau_frames, 1.0)
+  for i in range(1, len(out)):
+    out[i] = out[i - 1] + a * (points[i] - out[i - 1])
+  for i in range(len(out) - 2, -1, -1):
+    out[i] = out[i + 1] + a * (out[i] - out[i + 1])
+  return out
+
+
+def compositor(sc):
+  """Depth haze from the mist pass (stands across the pitch sit in floodlit air) + bloom."""
+  bpy.context.view_layer.use_pass_mist = True
+  w = sc.world.mist_settings
+  w.start, w.depth, w.falloff = 55.0, 220.0, "QUADRATIC"
+  ng = bpy.data.node_groups.new("comp", "CompositorNodeTree")
+  ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+  sc.compositing_node_group = ng
+  rl = ng.nodes.new("CompositorNodeRLayers")
+  fac = ng.nodes.new("ShaderNodeMath")
+  fac.operation = "MULTIPLY"
+  fac.inputs[1].default_value = 0.18
+  ng.links.new(rl.outputs["Mist"], fac.inputs[0])
+  mix = ng.nodes.new("ShaderNodeMix")
+  mix.data_type = "RGBA"
+  mix.inputs["B"].default_value = (0.075, 0.085, 0.11, 1)
+  ng.links.new(fac.outputs[0], mix.inputs["Factor"])
+  ng.links.new(rl.outputs["Image"], mix.inputs["A"])
+  glare = ng.nodes.new("CompositorNodeGlare")
+  glare.inputs["Type"].default_value = "Bloom"
+  glare.inputs["Threshold"].default_value = 4.0
+  glare.inputs["Strength"].default_value = 0.6
+  glare.inputs["Size"].default_value = 0.5
+  ng.links.new(mix.outputs["Result"], glare.inputs["Image"])
+  out = ng.nodes.new("NodeGroupOutput")
+  ng.links.new(glare.outputs["Image"], out.inputs[0])
+
+
 def main():
   a = args()
   meta = json.loads((a.scene / "scene.json").read_text())
@@ -395,79 +267,77 @@ def main():
   gd[2] = 0
   gd /= np.linalg.norm(gd)
   lat = np.array([-gd[1], gd[0], 0.0])
+  R = Matrix(((gd[0], lat[0], 0), (gd[1], lat[1], 0), (0, 0, 1)))
+  to_sim = Matrix.Translation(Vector((gc[0], gc[1], 0))) @ R.to_4x4()  # pitch frame -> sim frame
 
-  # key moments: strike = first jump (> 4 m/s) of ball velocity toward the goal; goal = ball over the line
+  def P2S(p):  # pitch-frame point -> sim frame
+    return np.array(to_sim @ Vector(p))
+
+  def S2P(p):
+    return np.array(to_sim.inverted() @ Vector(p))
+
   bv = np.diff(ball, axis=0) / dt
   jump = np.diff(bv, axis=0)[:, :2] @ gd[:2]
   strike = int(np.nonzero(jump > 4.0)[0][0]) + 1
   past = (ball[:, :2] - gc[:2]) @ gd[:2]
   crossed = np.nonzero(past > 0.11)[0]
   goal_f = int(crossed[crossed > strike][0]) if len(crossed[crossed > strike]) else min(T - 1, strike + 50)
-  f0, f1 = 0, min(T - 1, goal_f + int(0.6 / dt))
-  if a.frames:
-    f0, f1 = (int(x) for x in a.frames.split(":"))
-  print(f"[blender] frames {T}, strike {strike}, ball over the line {goal_f}, render {f0}:{f1}")
+  print(f"[blender] {T} sim frames, strike {strike}, ball over the line {goal_f}")
 
+  # ---------------------------------------------------------------- scene
   bpy.ops.wm.read_factory_settings(use_empty=True)
   sc = bpy.context.scene
   sc.render.engine = "CYCLES"
   rx, ry = (int(v) for v in a.res.split("x"))
   sc.render.resolution_x, sc.render.resolution_y = rx, ry
-  sc.render.fps = max(1, round(1 / dt / a.slowmo))
+  sc.render.fps = FPS
   sc.cycles.samples = a.samples
   sc.cycles.use_denoising = True
   sc.cycles.max_bounces = 6
   sc.render.use_motion_blur = True
-  sc.render.motion_blur_shutter = 0.25
+  sc.render.use_persistent_data = True
+  sc.view_settings.view_transform = "AgX"
+  sc.view_settings.exposure = a.exposure
   try:
-    sc.view_settings.view_transform = "AgX"
     sc.view_settings.look = "AgX - Medium High Contrast"
-  except Exception as e:
-    print("[blender] color management:", e)
+  except Exception:
+    pass
   if not a.cpu:
     prefs = bpy.context.preferences.addons["cycles"].preferences
     for dev in ("OPTIX", "CUDA"):
       try:
         prefs.compute_device_type = dev
         prefs.get_devices()
-        gpus = [d for d in prefs.devices if d.type == dev]
-        if gpus:
+        if [d for d in prefs.devices if d.type == dev]:
           for d in prefs.devices:
             d.use = d.type == dev
           sc.cycles.device = "GPU"
-          print(f"[blender] {dev}: {[d.name for d in gpus]}")
+          print(f"[blender] {dev}")
           break
       except Exception as e:
         print("[blender] no", dev, e)
-
-  # night match (the real one kicked off 20:45 in Turin): dark sky, floodlights, stands
   world = bpy.data.worlds.new("night")
   sc.world = world
   world.use_nodes = True
-  world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.004, 0.006, 0.012, 1)
-  world.node_tree.nodes["Background"].inputs["Strength"].default_value = 1.0
+  bg = world.node_tree.nodes["Background"]
+  bg.inputs["Color"].default_value = (0.006, 0.008, 0.016, 1)
+  compositor(sc)
 
-  # pitch frame: origin at the goal centre, +x into the goal
   pitch = bpy.data.objects.new("pitch_frame", None)
   sc.collection.objects.link(pitch)
-  R = Matrix(((gd[0], lat[0], 0), (gd[1], lat[1], 0), (0, 0, 1)))
-  pitch.matrix_world = Matrix.Translation(Vector((gc[0], gc[1], 0))) @ R.to_4x4()
-  grass = grass_material()
-  mesh_obj("grass", [(-60, -45, 0), (25, -45, 0), (25, 45, 0), (-60, 45, 0)], [[0, 1, 2, 3]], mat=grass, parent=pitch)
-  white, _ = principled("line", (0.92, 0.92, 0.9), rough=0.7)
-  pitch_lines(pitch, white)
-  goal_net(pitch, net_material())
-  stadium(pitch)
+  pitch.matrix_world = to_sim
+  post = principled("post", (0.95, 0.95, 0.95), rough=0.25, coat=0.3)[0]
+  netm = net_material()
+  goal_net(pitch, netm)
+  blender_stadium.build(pitch, post, goal_net, netm)
 
-  # simulated objects
   mats = {"silver": principled("silver", (0.72, 0.73, 0.75), rough=0.28, metal=0.55)[0],
           "black": principled("black", (0.025, 0.025, 0.03), rough=0.42, coat=0.2)[0],
-          "post": principled("post", (0.95, 0.95, 0.95), rough=0.25, coat=0.3)[0],
-          "ball": ball_material()}
+          "post": post, "ball": ball_material()}
   objs = []
-  for j, g in enumerate(meta["geoms"]):
+  for g in meta["geoms"]:
     if g["material"] == "net":
-      objs.append(None)  # nets are built above as real netting
+      objs.append(None)
       continue
     if g["kind"] == "mesh":
       bpy.ops.wm.obj_import(filepath=str(a.scene / "meshes" / f"{g['mesh']}.obj"), forward_axis="Y", up_axis="Z")
@@ -488,69 +358,89 @@ def main():
     ob.name = g["name"]
     ob.rotation_mode = "QUATERNION"
     objs.append(ob)
-
-  for f in range(f0, f1 + 1):
+  # keyframes: sim frame f -> scene frame f + 1, linear (slow motion samples sub-frames)
+  bpy.context.preferences.edit.keyframe_new_interpolation_type = "LINEAR"
+  for f in range(T):
     for j, ob in enumerate(objs):
-      if ob is None or (meta["geoms"][j]["static"] and f > f0):
+      if ob is None or (meta["geoms"][j]["static"] and f > 0):
         continue
       ob.location = pos[f, j].tolist()
       ob.rotation_quaternion = quat[f, j].tolist()
-      ob.keyframe_insert("location", frame=f - f0 + 1)
-      ob.keyframe_insert("rotation_quaternion", frame=f - f0 + 1)
+      ob.keyframe_insert("location", frame=f + 1)
+      ob.keyframe_insert("rotation_quaternion", frame=f + 1)
+  for ob in objs:
+    if ob is not None and ob.animation_data and ob.animation_data.action:
+      for fc in getattr(ob.animation_data.action, "fcurves", []):
+        for k in fc.keyframe_points:
+          k.interpolation = "LINEAR"
 
-  # two shots with a cut, like a broadcast replay:
-  #   1. side close-up (long lens, pans with the robot) through the strike
-  #   2. reverse angle from in front of the kicker toward the goal: robot lands in the
-  #      foreground, ball flies into the net
-  def camera(name, lens, fstop, focus):
-    c = bpy.data.objects.new(name, bpy.data.cameras.new(name))
-    sc.collection.objects.link(c)
-    c.data.sensor_width = 36
-    c.data.lens = lens
-    c.data.dof.use_dof = True
-    c.data.dof.aperture_fstop = fstop
-    t = bpy.data.objects.new(name + "_target", None)
-    sc.collection.objects.link(t)
-    tc = c.constraints.new("TRACK_TO")
-    tc.target, tc.track_axis, tc.up_axis = t, "TRACK_NEGATIVE_Z", "UP_Y"
-    c.data.dof.focus_object = focus or t
-    return c, t
+  cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+  sc.collection.objects.link(cam)
+  sc.camera = cam
+  cam.data.sensor_width = 36
+  cam.data.dof.use_dof = True
 
-  strike_xy = pelvis[strike, :2]
-  cut = strike + 8
-  cam1, t1 = camera("cam_side", 100, 2.8, None)
-  cam1.location = (*(strike_xy + 13.0 * lat[:2]), 1.3)
-  body = smooth_track(pelvis.copy(), 6)
-  body[:, 2] = np.clip(body[:, 2] + 0.15, 0.7, None)
-  for f in range(f0, min(cut, f1) + 1):
-    t1.location = body[f].tolist()
-    t1.keyframe_insert("location", frame=f - f0 + 1)
+  # ---------------------------------------------------------------- shots (pitch frame)
+  sp = S2P(pelvis[strike])  # strike position in the pitch frame (~ penalty spot)
+  pel_p = np.array([S2P(p) for p in pelvis])
+  ball_p = np.array([S2P(p) for p in ball])
 
-  cam2, t2 = camera("cam_reverse", 40, 6.0, None)
-  away = strike_xy - 6.0 * gd[:2] + 1.5 * lat[:2]  # in front of the kicker, slightly off-axis
-  cam2.location = (*away, 1.6)
-  t2.location = (*gc[:2], 0.6)
-  cam2.data.dof.focus_distance = float(np.linalg.norm(away - strike_xy)) + 2.0
-  cam2.data.dof.focus_object = None
+  def track(w_ball):
+    """Per-sim-frame target in the pitch frame: robot (chest height) blended toward the ball."""
+    body = pel_p.copy()
+    body[:, 2] = np.clip(body[:, 2] + 0.2, 0.8, None)
+    w = np.array([w_ball(f) for f in range(T)])[:, None]
+    return (1 - w) * body + w * ball_p
 
-  sc.camera = cam1
-  m1 = sc.timeline_markers.new("side", frame=1)
-  m1.camera = cam1
-  m2 = sc.timeline_markers.new("reverse", frame=cut - f0 + 1)
-  m2.camera = cam2
+  def ramp(f, f0, f1):
+    return ease((f - f0) / max(f1 - f0, 1))
 
-  sc.frame_start, sc.frame_end = 1, f1 - f0 + 1
+  live_t = damped(track(lambda f: 0.25 + 0.5 * ramp(f, strike, goal_f)), 12)
+  side_t = damped(track(lambda f: 0.15 * ramp(f, strike - 4, strike + 6)), 5)
+  behind_t = damped(track(lambda f: 0.6 * ramp(f, strike + 8, goal_f - 6)), 8)
+  shots = [
+    # name, sim start, sim end, slow-motion factor, camera(pos fn, target fn, lens fn, fstop)
+    ("live", 0, min(T - 1, goal_f + 30), 1.0,
+     lambda s: (-48.0, -34 - 22.0, 19.0), lambda s: live_t[int(s)], lambda s: 70.0, 11.0),
+    ("replay_side", max(0, strike - 22), strike + 14, 4.0,
+     lambda s: (sp[0] - 2.0, sp[1] - 25.0, 1.3), lambda s: side_t[int(s)], lambda s: 180.0, 1.4),
+    # in-goal "net cam": inside the goal at grass level, the ball flies straight at the lens
+    ("replay_netcam", strike - 10, min(T - 1, goal_f + 10), 2.0,
+     lambda s: (1.6, 0.9, 0.35), lambda s: behind_t[int(s)], lambda s: 24.0, 2.8),
+    ("replay_reverse", strike, min(T - 1, goal_f + 40), 1.5,
+     lambda s: (sp[0] - 6.0, sp[1] - 1.6, 1.6), lambda s: (0.0, 0.0, 0.7), lambda s: 40.0, 6.0),
+  ]
+  if a.only:
+    keep = set(a.only.split(","))
+    shots = [x for x in shots if x[0] in keep]
+
   a.out.mkdir(parents=True, exist_ok=True)
   sc.render.image_settings.file_format = "PNG"
-  if a.still is not None:
-    sc.frame_set(a.still - f0 + 1)
-    sc.camera = cam1 if a.still < cut else cam2
-    sc.render.filepath = str(a.out / f"still_{a.still:04d}.png")
-    bpy.ops.render.render(write_still=True)
-  else:
-    sc.render.filepath = str(a.out / "frame_")
-    bpy.ops.render.render(animation=True)
-  bpy.ops.wm.save_as_mainfile(filepath=str(a.out / "scene.blend"))
+  n, cuts = 0, []
+  for name, s0, s1, slow, cpos, ctgt, clens, fstop in shots:
+    times = np.arange(s0, s1, 1.0 / slow)
+    if name == "replay_reverse":  # hold on the ball in the net
+      times = np.concatenate([times, np.full(int(0.6 * FPS), times[-1])])
+    if a.preview:
+      times = times[[int(0.62 * (len(times) - 1))]]
+    cuts.append({"shot": name, "first_frame": n + 1, "frames": len(times), "slowmo": slow})
+    for s in times:
+      fi = int(math.floor(s))
+      sc.frame_set(fi + 1, subframe=float(s - fi))
+      loc = P2S(cpos(s))
+      tgt = P2S(ctgt(s))
+      look_at(cam, loc, tgt)
+      cam.data.lens = clens(s)
+      cam.data.dof.aperture_fstop = fstop
+      cam.data.dof.focus_distance = float(np.linalg.norm(tgt - loc))
+      sc.render.motion_blur_shutter = 0.5 / slow
+      n += 1
+      sc.render.filepath = str(a.out / (f"{name}_{n:04d}.png" if a.preview else f"frame_{n:04d}.png"))
+      bpy.ops.render.render(write_still=True)
+    print(f"[blender] shot {name}: {len(times)} frames")
+  (a.out / "shots.json").write_text(json.dumps(cuts, indent=1))
+  if a.preview:
+    bpy.ops.wm.save_as_mainfile(filepath=str(a.out / "scene.blend"))
   print("[blender] done ->", a.out)
 
 
