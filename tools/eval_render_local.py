@@ -40,6 +40,41 @@ from mjlab.tasks.tracking.mdp.metrics import (
 from mjlab.utils.torch import configure_torch_backends
 
 
+def _use_recorded_crosses(command, env, path: str) -> None:
+  import math
+
+  import numpy as np
+
+  d = np.load(path)
+  dev = command.device
+  pos, vel = torch.tensor(d["pos_rel"], device=dev), torch.tensor(d["vel"], device=dev)
+  remaining = torch.tensor(d["arrive"] - float(d["t_after"]), device=dev, dtype=torch.float32)
+  dc = torch.tensor(d["target_dir"], device=dev, dtype=torch.float32)  # crosser: ball -> target
+  f = command.fwd
+  r = torch.stack([f[1], -f[0], torch.zeros_like(f[0])])
+  az = math.radians(command.cfg.cross_from_deg)
+  uk = -(math.cos(az) * f + math.sin(az) * r)  # kicker: direction the training crosses travel
+  yaw = math.atan2(float(uk[1]), float(uk[0])) - math.atan2(float(dc[1]), float(dc[0]))
+  c, s = math.cos(yaw), math.sin(yaw)
+  R = torch.tensor([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], device=dev)
+  pos, vel = pos.float() @ R.T, vel.float() @ R.T
+  N = len(pos)
+  print(f"[eval_render_local] replaying {N} recorded crosses (yaw {math.degrees(yaw):.1f} deg, "
+        f"median remaining flight {float(remaining.median()):.2f} s)")
+
+  def sample(env_ids):
+    j = env_ids % N
+    origin = env.scene.env_origins[env_ids]
+    command.launch_pos[env_ids] = pos[j] + command.contact_point_m[None] + origin
+    command.launch_vel[env_ids] = vel[j]
+    command.launch_time[env_ids] = command.t_contact - remaining[j]
+
+  command._sample_cross = sample
+  ids = torch.arange(env.num_envs, device=dev)
+  sample(ids)
+  command._write_ball(ids)
+
+
 def main(
   checkpoint_file: str,
   motion_file: str,
@@ -61,6 +96,7 @@ def main(
   goal_cam: bool = False,
   dump_states: bool = False,
   no_video: bool = False,
+  cross_file: str | None = None,
 ):
   """Evaluate a tracking checkpoint from the motion start and render env 0.
 
@@ -83,6 +119,10 @@ def main(
     dump_states: Save render_env's qpos per step + the compiled model (states.npz, model.mjb)
       for offline rendering (tools/blender_render.py).
     no_video: Skip the OSMesa video (with dump_states: fast state export only).
+    cross_file: Ball task: replay crosses delivered by the crosser policy (tools/eval_cross.py
+      crosses.npz) instead of scripted ones; env i gets cross i mod N, rotated so the crosser's
+      delivery direction matches the kicker's training crosses (from its front-right) and
+      timed so the predicted arrival coincides with the strike.
     render_env: Env index that is rendered (and whose episode defines the video length).
     extra_envs: Neighbouring envs drawn around render_env (0 = clean single robot).
     goal_cam: Ball task: fixed side-on camera centred between the strike point and the goal.
@@ -133,6 +173,8 @@ def main(
   policy = runner.get_inference_policy(device=device)
 
   command = cast(MotionCommand, env.command_manager.get_term("motion"))
+  if cross_file:
+    _use_recorded_crosses(command, env, cross_file)
   if goal_cam and hasattr(command, "goal_center_m"):
     import math
 
