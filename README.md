@@ -17,14 +17,15 @@ physics-based control policy with deep reinforcement learning, including the cro
 |---|---|
 | **Real-speed bicycle kick** | **87.9%** of 10 s evaluation episodes completed (~8 consecutive kicks each) with the real 0.8 s airtime, vs **0%** when trained from scratch: an airtime curriculum made it learnable |
 | **Overhead strike on a crossed ball, at real speed** | **88.7%** of episodes strike a lofted cross inside a ±0.15 s window with the real 0.8 s jump; reward shaping took strikes from 19.5% to 90.6% |
-| **Goals in simulation** | Single real-speed kicks score **41.8%** of the time into a FIFA-size goal 11 m away (from 0.8%): an on-target reward on the predicted ball path plus a power reward that only counts aimed shots |
+| **Goals in simulation** | Single real-speed kicks score **87.1%** of the time into a FIFA-size goal 11 m away, at **14.7 m/s** (from 0.8% and 1.7 m/s): on-target and power rewards on the predicted ball path, a realistic ball bounce, and a guard against a leg-twisting reward hack |
+| **Lands like a footballer** | The policy lands on its back and settles instead of crashing: **93.4%** of 10 s episodes (kick → land → lie, repeated) complete without a fall |
 | **No mocap, one camera** | Monocular 3D reconstruction from a moving, zooming broadcast camera, fixed with physics: slow-motion detection, contact-pinned run-up, ballistic flight |
 | **Scale** | 4096 parallel MuJoCo-Warp environments on one GPU, ~127k sim steps/s; each policy trains in ~1–1.5 h |
 
 <p align="center">
   <img src="docs/media/sim_real_speed.gif" alt="Trained G1 policy performing the bicycle kick at real speed in physics simulation" width="60%">
 </p>
-<p align="center"><sub>Real-speed policy (0.8 s airtime) with the ball: run-up, plant, kicking leg meets the cross overhead, fall and landing. White = simulated robots, green = reference motion.</sub></p>
+<p align="center"><sub>Real-speed policy (0.8 s airtime) with the ball: run-up, plant, the kicking leg meets the cross overhead, then a controlled landing on the back. White = simulated robots, green = reference motion.</sub></p>
 
 ## How it works
 
@@ -37,6 +38,7 @@ flowchart LR
   E --> F["Motion tracking RL<br/>BeyondMimic / PPO in mjlab"]
   F --> G["Airtime curriculum<br/>0.6 → 0.7 → 0.8 s"]
   G --> H["Ball task<br/>cross + strike rewards"]
+  H --> I["Goal + landing<br/>aim, power, fall penalty"]
 ```
 
 1. **Video → 3D human.** Ronaldo is tracked through a crowded penalty box (YOLOv8 + ByteTrack) and
@@ -48,7 +50,9 @@ flowchart LR
 4. **Curriculum.** The real jump is out of reach from scratch, so the reference jump is scaled up
    step by step (0.6 → 0.7 → 0.8 s airtime), warm-starting each stage from the last.
 5. **Ball.** A custom mjlab task launches a lofted cross that meets the kicking foot at the strike
-   frame and rewards contact, foot–ball proximity and ball speed toward the goal.
+   frame and rewards contact, foot–ball proximity, and aimed, powerful shots at a physical goal.
+6. **Landing.** The landing comes from a second (close-up) camera angle, stitched onto the kick
+   with a pose-matched join; a fall penalty makes the policy learn to land instead of crashing.
 
 ## Results
 
@@ -78,8 +82,11 @@ flowchart LR
 | **Ball, + proximity reward** | 0.6 s | previous | 79.3% | 13.4 cm | **90.6%** | **6.65 m/s** |
 | Ball, curriculum step 2 | 0.7 s | previous | 78.1% | 14.1 cm | 90.6% | 5.65 m/s |
 | **Ball, real jump** | **0.8 s** | previous | 76.2% | 15.1 cm | **88.7%** | 4.08 m/s |
+| Shots: aim + power, bouncy ball | 0.8 s | previous | 69.1% | 15.0 cm | 78.9% | – |
+| Kick → land → lie, fall penalty | 0.8 s | previous | 92.6% | 29.3 cm | 96.9% | – |
+| **+ hip guard (no leg twist)** | **0.8 s** | previous | **93.4%** | 27.7 cm | **98.8%** | – |
 
-<sub>256 evaluation episodes of 10 s each (~8 kick cycles). Success = no early termination.
+<sub>256 evaluation episodes of 10 s each (~8 kick cycles; ~4 for the kick → land → lie motion). Success = no early termination.
 ¹ Root-relative mean per-body position error. Ball strikes = episodes with a kicking-foot/ball
 contact inside the strike window. Ball → goal = mean of the max ball speed toward the goal.</sub>
 
@@ -88,24 +95,27 @@ contact inside the strike window. Ball → goal = mean of the max ball speed tow
 <p align="center">
   <img src="docs/media/goal.gif" alt="Side view: the G1 performs the bicycle kick, the ball travels across the pitch and into the goal 11 m away" width="85%">
 </p>
-<p align="center"><sub>One real-speed kick, side view: overhead strike, the ball travels 11 m into the goal (rendered without the reference ghost).</sub></p>
+<p align="center"><sub>One real-speed kick, side view: overhead strike, the ball travels 11 m into a physical goal frame (rendered without the reference ghost).</sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/fig_goals_dark.png">
-  <img src="docs/media/fig_goals_light.png" alt="Bar charts: goals rise from 0.8% to 41.8%, shots on target from 10.2% to 67.6%, and shot speed from 1.66 to 3.33 m/s after adding on-target and power rewards" width="100%">
+  <img src="docs/media/fig_goals_light.png" alt="Bar charts over four training stages: goals rise from 0.8% to 42%, 70% and 87%, shots on target from 10% to 90%, and shot speed from 1.7 to 14.7 m/s" width="100%">
 </picture>
 
 A FIFA-size goal (7.32 × 2.44 m) stands 11 m behind the strike point, roughly where it was in
 Turin. During training, a ballistic + bounce prediction of where the ball will cross the goal line
 drives two rewards: **on target** (Gaussian in the miss distance to the goal mouth) and **power ×
-on target** (speed toward goal up to 15 m/s, counted only for aimed shots). Goals are then measured
-in simulation: one kick per episode, the reference held at its last frame, and the ball left to fly
-for 5 s; a goal counts only if the simulated ball crosses the line between the posts and under the bar.
+on target** (speed toward goal up to 20 m/s, counted only for aimed shots). The goal is a physical
+frame and net that collide with the ball only. Goals are then measured in simulation: one kick per
+episode, the reference held at its last frame, and the ball left to fly for 5 s; a goal counts only if
+the simulated ball crosses the line between the posts and under the bar.
 
 | Single kick, 256 episodes | Strikes | On target | Goals | Goals given a strike | Shot speed |
 |---|---|---|---|---|---|
-| Before (speed-toward-goal reward) | 90.6% | 10.2% | 0.8% | 0.9% | 1.66 m/s |
-| **After (on-target + power rewards)** | 85.2% | **67.6%** | **41.8%** | **49.1%** | **3.33 m/s** |
+| ① Speed-toward-goal reward | 90.6% | 10.2% | 0.8% | 0.9% | 1.66 m/s |
+| ② + on-target and power rewards | 85.2% | 67.6% | 41.8% | 49.1% | 3.33 m/s |
+| ③ + bouncy ball, 20 m/s target, fall penalty | 82.8% | 74.6% | 70.3% | 84.9% | 10.77 m/s |
+| **④ + hip guard, land-and-lie** | **97.3%** | **89.8%** | **87.1%** | **89.6%** | **14.65 m/s** |
 
 ## Engineering challenges solved
 
@@ -127,6 +137,17 @@ for 5 s; a goal counts only if the simulated ball crosses the line between the p
   reaches 87.9% success.
 - **Sparse contact reward.** Rewarding only an exact foot–ball touch left the policy in near
   misses (19.5%). A dense Gaussian foot–ball proximity term around the strike raised it to 90.6%.
+- **A dead ball.** MuJoCo's default soft contact gave the ball a restitution of 0.14, which capped
+  shot speed near 3 m/s however hard the robot kicked. Direct stiffness/damping on the ball's contacts
+  (with contact priority so they apply to every pair) gives a realistic bounce (e ≈ 0.75).
+- **A reward hack that bent the knee backwards.** Chasing the shot rewards, the policy twisted the
+  kicking thigh with hip yaw (up to 2.7 rad vs ≤ 0.4 rad in the reference) so the shin met the ball
+  from an unnatural angle: the knee looked inverted. A dead-banded penalty plus early termination
+  on hip yaw/roll deviation removed the twist (max 0.81 rad), and goals *rose* from 68% to 87%.
+- **Landing from a second camera.** The side replay cuts off after the strike, so the landing comes
+  from the close-up angle (real time, 25 fps), joined at the best-matching pose with a 0.2 s blend
+  and a Procrustes yaw alignment, then re-grounded with the robot's own collision geometry. Warm-started
+  kick policies ignored the landing until falling cost them (a −200 termination penalty).
 - **Warm-starting with new inputs.** Ball observations are appended to the policy input; the
   first layer, normaliser and Adam moments are widened with zeros ([`tools/expand_checkpoint.py`](tools/expand_checkpoint.py)),
   so the kick policy keeps its behaviour while learning to use the ball.
@@ -137,12 +158,16 @@ for 5 s; a goal counts only if the simulated ball crosses the line between the p
 ## Repository layout
 
 ```
-src/g1kick/            mjlab task "G1-Kick-Ball-Flat": ball entity, cross-launching motion command, kick rewards
+src/g1kick/            mjlab tasks "G1-Kick-Ball-*": ball, physical goal, cross-launching motion command,
+                       kick/shot rewards, fall penalty, hip guard
 tools/
   select_track.py      YOLO+ByteTrack detection, pick one player's track -> GVHMR boxes
   gvhmr_demo.py        GVHMR runner (SMPL-X-only rendering fallback)
   broadcast_vo.py      rotating/zooming-camera bundle adjustment (rotation-only VO)
   retarget_gvhmr.py    GMR retarget at the true frame rate + physics-consistent root
+  stitch_landing.py    join the close-up landing onto the side-view kick (pose-matched, blended)
+  reground_mjlab.py    re-pin the landing to the floor with the mjlab G1 collision model
+  make_land_and_lie.py kick -> land -> settle -> lie reference
   csv_to_npz_local.py  mjlab motion conversion, local (no WandB)
   expand_checkpoint.py widen a policy's inputs for new observations
   eval_render_local.py headless evaluation metrics + video
@@ -180,8 +205,10 @@ Written for a SLURM cluster (WPI Turing): MuJoCo renders with OSMesa
 - [x] Crossed ball + overhead strike (0.6 s airtime)
 - [x] Ball task carried up the curriculum to the real 0.8 s airtime (88.7% strikes)
 - [x] Goal frame + simulated goals metric; aimed shots: 0.8% → 41.8% goals
-- [ ] Harder shots (3.3 m/s today; Ronaldo's was a volley at 20+ m/s); physical posts + keeper
-- [ ] Landing from the close-up angle
+- [x] Harder shots (14.7 m/s) at a physical goal frame: 87.1% goals
+- [x] Landing from the close-up angle: kick → land → lie (93.4%)
+- [ ] Getting back up after the landing (in progress)
+- [ ] Goalkeeper
 - [ ] The full move: Ronaldo → Vázquez → Carvajal's cross → bicycle kick → Juventus fans applauding
 
 ## Credits

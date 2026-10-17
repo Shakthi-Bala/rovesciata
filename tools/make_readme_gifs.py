@@ -22,6 +22,11 @@ GV = ROOT / "outputs/gvhmr" / NAME
 S = 300  # panel size (px)
 
 
+POLICY = "ball12_guard_landlie"  # hip-guarded policy (no leg twist), kick -> land -> lie
+MOTION_STEPS = 132  # kick_land_lie_75fps: 2.65 s at 50 Hz
+GOAL_END = 93  # goalcam_ball12: ball hits the back net at ~frame 84; stop before the rebound
+
+
 def read(path):
   cap, fr = cv2.VideoCapture(str(path)), []
   while True:
@@ -88,7 +93,7 @@ def main():
   broadcast = follow_crop(read(GV / "0_input_video.mp4"), boxes)
   mesh = follow_crop(read(GV / "1_incam.mp4"), boxes)
   retarget = center_crop(read(ROOT / f"data/retarget/{NAME}_75fps.mp4"), frac=0.9, dy=0.0)
-  ev = sorted(glob.glob(str(ROOT / "outputs/eval/*ball4_air08")))[-1]
+  ev = sorted(glob.glob(str(ROOT / f"outputs/eval/*{POLICY}")))[-1]
   sim = read(Path(ev) / "rollout.mp4")
   cycle = int(round(1.16 / 0.02))  # one kick cycle at 50 Hz
   sim = center_crop(resample(sim[: cycle + 1], n), frac=0.9, dy=0.0)
@@ -102,10 +107,9 @@ def main():
   frames += [frames[-1]] * 6  # brief hold before looping
   to_gif(frames, OUT / "hero.gif", fps=10, width=880)
 
-  ev8 = sorted(glob.glob(str(ROOT / "outputs/eval/*ball4_air08")))[-1]
-  r8 = read(Path(ev8) / "rollout.mp4")
-  start = 2 * cycle  # a mid-episode cycle (robot already in rhythm)
-  r8 = r8[start:start + cycle + 10]
+  r8 = read(Path(ev) / "rollout.mp4")
+  start = MOTION_STEPS  # second loop of the motion (robot already in rhythm)
+  r8 = r8[start:start + MOTION_STEPS + 10]
   h, w = r8[0].shape[:2]
   ch, cw = int(h * 0.78), int(h * 0.78 * 16 / 9)  # zoom on the robots, keep the overhead strike in frame
   y0, x0 = int(h * 0.10), (w - cw) // 2
@@ -115,10 +119,10 @@ def main():
 
 def goal_gif():
   """Side-on single-kick goal (tools/eval_render_local.py --single-kick --goal-cam, a scoring env)."""
-  fr = read(ROOT / "outputs/eval/goalcam_pass3/rollout.mp4")
+  fr = read(ROOT / "outputs/eval/goalcam_ball12/rollout.mp4")
   h, w = fr[0].shape[:2]
   fr = [cv2.resize(f[int(h * 0.14):int(h * 0.92)], (640, int(640 * 0.78 * h / w)), interpolation=cv2.INTER_AREA)
-        for f in fr[::3]]  # 50 Hz -> ~1.5x real time at 25 fps
+        for f in fr[:GOAL_END:3]]  # 50 Hz -> ~1.5x real time at 25 fps
   fr += [fr[-1]] * 10
   to_gif(fr, OUT / "goal.gif", fps=25, width=640)
 
