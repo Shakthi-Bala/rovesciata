@@ -155,6 +155,40 @@ def physics_root(model, qpos, fps, takeoff=None, airtime=0.8, land_com_z=0.2,
   return out, info
 
 
+def footplant_root(model, qpos, contact_z=0.06, smooth=5):
+  """Rebuild the horizontal root path of a run filmed by a panning camera (GVHMR static-camera
+  mode then shows the runner nearly on the spot). A planted foot doesn't slide: whenever the
+  lower foot is near the ground, the root moves so that foot keeps its world xy; with both feet
+  up (flight phase of a run) the root keeps its last velocity. Vertically, the lowest collision
+  point is put on the ground every frame (smoothed). Joint angles are untouched."""
+  data = mujoco.MjData(model)
+  foot_ids = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, n) for n in FOOT_BODIES]
+  T = len(qpos)
+  low = np.zeros(T)
+  feet = np.zeros((T, 2, 3))
+  for t, q in enumerate(qpos):
+    data.qpos[:] = q
+    mujoco.mj_forward(model, data)
+    low[t] = lowest_collision_point(model, data)
+    feet[t] = [data.xpos[i] for i in foot_ids]
+  k = min(smooth, T)
+  lz = np.convolve(np.pad(low, (k // 2, k - 1 - k // 2), mode="edge"), np.ones(k) / k, mode="valid")
+  out = qpos.copy()
+  out[:, 2] -= lz
+  feet[:, :, 2] -= lz[:, None]
+  rel = feet[:, :, :2] - qpos[:, None, :2]  # foot xy relative to the root (pose only)
+  vel = np.zeros(2)
+  stance_frames = 0
+  for t in range(1, T):
+    st = int(np.argmin(feet[t, :, 2]))
+    if feet[t, st, 2] < contact_z and feet[t - 1, st, 2] < contact_z:
+      vel = -(rel[t, st] - rel[t - 1, st])  # foot fixed in the world
+      stance_frames += 1
+    out[t, :2] = out[t - 1, :2] + vel
+  info = {"stance_frames": stance_frames, "mean_speed_mps": None}
+  return out, info
+
+
 def remove_yaw_trend(qpos, frames=None):
   """Remove a linear trend from the root heading (world yaw), e.g. drift caused by running
   GVHMR with a static-camera assumption on a turning camera. Root velocities are rotated by
@@ -210,6 +244,8 @@ def main():
   ap.add_argument("--takeoff-frame", type=int)
   ap.add_argument("--airtime", type=float, default=0.8, help="takeoff -> landing (s), real time")
   ap.add_argument("--land-com-z", type=float, default=0.2, help="COM height when landing on the back")
+  ap.add_argument("--footplant-root", action="store_true",
+                  help="horizontal root from planted feet (runs filmed by a panning camera)")
   ap.add_argument("--no-render", action="store_true")
   a = ap.parse_args()
 
@@ -235,6 +271,10 @@ def main():
   if a.physics_root:
     qpos, phys = physics_root(model, qpos, fps, a.takeoff_frame, a.airtime, a.land_com_z)
     print(f"[retarget] physics root: {phys}")
+  if a.footplant_root:
+    qpos, phys = footplant_root(model, qpos)
+    phys["mean_speed_mps"] = float(np.linalg.norm(qpos[-1, :2] - qpos[0, :2]) / (len(qpos) / fps))
+    print(f"[retarget] footplant root: {phys}")
 
   # Ground: shift so the lowest geom point over the motion sits at the clearance height.
   low, foot_z, pelvis_z = [], [], []
@@ -245,7 +285,7 @@ def main():
     low.append(lowest_collision_point(model, data))
     foot_z.append(min(data.xpos[i, 2] for i in foot_ids))
     pelvis_z.append(data.qpos[2])
-  shift = 0.0 if a.physics_root else a.ground_clearance - float(np.min(low))
+  shift = 0.0 if (a.physics_root or a.footplant_root) else a.ground_clearance - float(np.min(low))
   qpos[:, 2] += shift
   foot_z = np.array(foot_z) + shift
   pelvis_z = np.array(pelvis_z) + shift
