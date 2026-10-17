@@ -20,9 +20,9 @@ physics-based control policy with deep reinforcement learning, including the cro
 <p align="center"><sub>Left to right: broadcast replay · 3D human reconstruction (GVHMR) · motion retargeted to the G1 · trained RL policy in MuJoCo physics (real 0.8 s jump) meeting a crossed ball overhead (green ghost = reference). Shown at the replay's 3× slow motion.</sub></p>
 
 <p align="center">
-  <img src="docs/media/goal_cycles.gif" alt="Path-traced render: the G1 runs in, jumps, strikes the crossed ball overhead under stadium floodlights; reverse angle as the robot lands and the ball hits the net" width="100%">
+  <img src="docs/media/stadium_replay.gif" alt="Path-traced slow-motion replay in a floodlit stadium: the G1 jumps and strikes the crossed ball overhead in front of a packed stand" width="100%">
 </p>
-<p align="center"><sub>The same policy, path-traced in Blender Cycles. Nothing is animated by hand: every robot pose, the ball and the net come straight from the MuJoCo simulation of one real-speed kick (2× slow motion). Pipeline: <code>--dump-states</code> → <a href="tools/export_blender_scene.py"><code>export_blender_scene.py</code></a> → <a href="tools/blender_render.py"><code>blender_render.py</code></a>.</sub></p>
+<p align="center"><sub>The same policy, path-traced in Blender Cycles inside a procedural night-match stadium (~35k spectators, floodlit roofs, LED boards) and cut like a TV replay. Nothing is animated by hand: every robot pose and the ball come straight from the MuJoCo simulation of one real-speed kick. <b><a href="docs/media/stadium_broadcast.mp4">▶ Watch the full broadcast edit</a></b> (live wide shot + three slow-motion replays). Pipeline: <code>--dump-states</code> → <a href="tools/export_blender_scene.py"><code>export_blender_scene.py</code></a> → <a href="tools/blender_render.py"><code>blender_render.py</code></a> + <a href="tools/blender_stadium.py"><code>blender_stadium.py</code></a>.</sub></p>
 
 ## Highlights
 
@@ -185,7 +185,8 @@ tools/
   expand_checkpoint.py widen a policy's inputs for new observations
   eval_render_local.py headless evaluation metrics + video
   export_blender_scene.py  dumped rollout -> meshes + per-frame geom poses
-  blender_render.py    Cycles night-match render (pitch, stands, floodlights, two-shot camera)
+  blender_stadium.py   procedural floodlit stadium (pitch, stands, crowd, roofs, boards, lights)
+  blender_render.py    Cycles broadcast edit of a rollout (live shot + slow-motion replays, haze, bloom)
   make_readme_*.py     the figures and GIFs on this page
 slurm/                 cluster jobs: stage1_gvhmr.sbatch (video -> robot motion), stage0_track.sbatch (train/eval),
                        blender_render.sbatch (Cycles render on a GPU node)
@@ -214,7 +215,7 @@ python tools/eval_render_local.py --task G1-Kick-Ball-Guard-Flat --checkpoint-fi
   --motion-file data/motions/kick_land_lie.npz --single-kick --flight-time-s 5 --seed 7 \
   --dump-states --no-video --output-dir outputs/eval/states
 python tools/export_blender_scene.py outputs/eval/states
-SCENE=outputs/eval/states/blender NAME=goal_cycles sbatch slurm/blender_render.sbatch
+SCENE=outputs/eval/states/blender NAME=goal_stadium sbatch slurm/blender_render.sbatch
 ```
 
 Written for a SLURM cluster (WPI Turing): MuJoCo renders with OSMesa

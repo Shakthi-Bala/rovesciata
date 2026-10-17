@@ -80,6 +80,7 @@ def main():
   ap.add_argument("--seg", action="append", required=True, help="csv:fps:start:end (frames of that clip)")
   ap.add_argument("--blend-s", type=float, default=0.4)
   ap.add_argument("--ease-in-s", type=float, default=0.8)
+  ap.add_argument("--ease-in-seg", type=int, default=0, help="which --seg starts from standing still")
   ap.add_argument("--ease-in-speed", type=float, default=0.25)
   ap.add_argument("--ease-out-s", type=float, default=0.8)
   ap.add_argument("--ease-out-speed", type=float, default=0.3)
@@ -98,7 +99,7 @@ def main():
     raw = load(path)[int(s0):int(s1) + 1]
     t_in = np.arange(len(raw)) / float(sfps)
     last = i == len(a.seg) - 1
-    t_out = warp_times(t_in[-1], fps, a.ease_in_s if i == 0 else 0.0, a.ease_in_speed,
+    t_out = warp_times(t_in[-1], fps, a.ease_in_s if i == a.ease_in_seg else 0.0, a.ease_in_speed,
                        a.ease_out_s if last else 0.0, a.ease_out_speed)
     seg = sample(raw, t_in, t_out)
     n0 = len(q)

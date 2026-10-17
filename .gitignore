@@ -17,6 +17,7 @@ wandb/
 *.npz
 *.pkl
 *.mp4
+!docs/media/*.mp4
 *.m4a
 *.webm
 

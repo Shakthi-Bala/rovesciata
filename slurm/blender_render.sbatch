@@ -28,7 +28,7 @@ N=$(ls "$OUT"/frame_*.png | wc -l)
 echo "[render] $N frames in $(( ($(date +%s) - START) / 60 )) min"
 # REPLAY caption from the first replay frame on (shots.json), light vignette
 R0=$(python3 -c "import json;s=json.load(open('$OUT/shots.json'));print(next(x['first_frame'] for x in s if x['shot'].startswith('replay'))-1)")
-FONT=$(ls /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf /usr/share/fonts/dejavu/DejaVuSans-Bold.ttf 2>/dev/null | head -1)
+FONT=/scratch/$USER/envs/fonts/DejaVuSans-Bold.ttf   # GPU nodes have no system fonts
 $FF -loglevel error -y -framerate 50 -i "$OUT/frame_%04d.png" \
   -vf "vignette=PI/6,drawtext=fontfile=$FONT:text='REPLAY':x=w*0.04:y=h*0.06:fontsize=h*0.045:fontcolor=white:box=1:boxcolor=0x0b2a6bcc:boxborderw=18:enable='gte(n\,$R0)'" \
   -c:v libx264 -preset slow -crf 17 -pix_fmt yuv420p "$OUT/$NAME.mp4"
