@@ -39,6 +39,7 @@ def args():
   ap.add_argument("--preview", action="store_true", help="one still per shot (look-dev)")
   ap.add_argument("--only", default=None, help="comma-separated shot names")
   ap.add_argument("--exposure", type=float, default=-0.6)
+  ap.add_argument("--skip-existing", action="store_true", help="resume: keep already rendered frames")
   ap.add_argument("--cpu", action="store_true")
   return ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
@@ -460,6 +461,8 @@ def main():
       sc.render.motion_blur_shutter = 0.5 / slow
       n += 1
       sc.render.filepath = str(a.out / (f"{name}_{n:04d}.png" if a.preview else f"frame_{n:04d}.png"))
+      if a.skip_existing and Path(sc.render.filepath).exists():
+        continue
       bpy.ops.render.render(write_still=True)
     print(f"[blender] shot {name}: {len(times)} frames")
   (a.out / "shots.json").write_text(json.dumps(cuts, indent=1))

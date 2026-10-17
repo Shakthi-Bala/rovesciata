@@ -20,9 +20,9 @@ export LD_LIBRARY_PATH=/scratch/$USER/envs/blender_xlibs${LD_LIBRARY_PATH:+:$LD_
 FF=${FF:-$HOME/miniconda3/envs/cv/bin/ffmpeg}
 OUT=outputs/blender/${NAME:?}
 mkdir -p "$OUT"
-rm -f "$OUT"/frame_*.png
+[[ -n ${RESUME:-} ]] || rm -f "$OUT"/frame_*.png   # RESUME=1: keep frames, render the rest
 START=$(date +%s)
-$BLENDER -b --factory-startup -P tools/blender_render.py -- --scene "${SCENE:?}" --out "$OUT" ${ARGS:-} 2>&1 \
+$BLENDER -b --factory-startup -P tools/blender_render.py -- --scene "${SCENE:?}" --out "$OUT" ${RESUME:+--skip-existing} ${ARGS:-} 2>&1 \
   | grep -vE "HIPEW|^Fra:|Synchronizing|Updating|Loading render kernels|Saved:|Time:|Remaining" || true
 N=$(ls "$OUT"/frame_*.png | wc -l)
 echo "[render] $N frames in $(( ($(date +%s) - START) / 60 )) min"
