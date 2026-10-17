@@ -34,7 +34,7 @@ def ball_spec() -> mujoco.MjSpec:
     type=mujoco.mjtGeom.mjGEOM_SPHERE,
     size=(BALL_RADIUS, 0, 0),
     mass=BALL_MASS,
-    friction=(0.6, 0.005, 0.0001),
+    friction=(0.6, 0.005, 0.015),  # rolling 0.015 -> ~0.8 m/s^2 on grass (was 1e-4: rolled forever)
     condim=6,  # rolling friction
     # Direct stiffness/damping, restitution ~0.75 (drop test). priority=1 makes these the
     # contact params for every ball contact; the old mixed solref=(0.01, 0.4) gave e=0.14,
