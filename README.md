@@ -2,6 +2,14 @@
 
 **From one broadcast replay to a physics-simulated humanoid that strikes the ball overhead, with no motion capture.**
 
+<p>
+  <img alt="MuJoCo Warp" src="https://img.shields.io/badge/sim-MuJoCo%20Warp-1f6feb">
+  <img alt="PyTorch PPO" src="https://img.shields.io/badge/RL-PPO%20(rsl__rl)-ee4c2c">
+  <img alt="GVHMR" src="https://img.shields.io/badge/vision-GVHMR%20%2B%20YOLOv8-6f42c1">
+  <img alt="Blender Cycles" src="https://img.shields.io/badge/render-Blender%20Cycles-f5792a">
+  <img alt="Unitree G1" src="https://img.shields.io/badge/robot-Unitree%20G1%2029--DoF-2ea44f">
+</p>
+
 Cristiano Ronaldo's overhead kick vs Juventus (UEFA Champions League quarter-final, 3 April 2018)
 reconstructed in 3D from a single TV camera, retargeted to a 29-DoF Unitree G1, and learned as a
 physics-based control policy with deep reinforcement learning, including the cross and the strike.
@@ -10,6 +18,11 @@ physics-based control policy with deep reinforcement learning, including the cro
   <img src="docs/media/hero.gif" alt="Broadcast replay, GVHMR 3D body reconstruction, kinematic G1 retarget, and the trained G1 policy striking a crossed ball in physics simulation, synchronised" width="100%">
 </p>
 <p align="center"><sub>Left to right: broadcast replay · 3D human reconstruction (GVHMR) · motion retargeted to the G1 · trained RL policy in MuJoCo physics (real 0.8 s jump) meeting a crossed ball overhead (green ghost = reference). Shown at the replay's 3× slow motion.</sub></p>
+
+<p align="center">
+  <img src="docs/media/goal_cycles.gif" alt="Path-traced render: the G1 runs in, jumps, strikes the crossed ball overhead under stadium floodlights; reverse angle as the robot lands and the ball hits the net" width="100%">
+</p>
+<p align="center"><sub>The same policy, path-traced in Blender Cycles. Nothing is animated by hand: every robot pose, the ball and the net come straight from the MuJoCo simulation of one real-speed kick (2× slow motion). Pipeline: <code>--dump-states</code> → <a href="tools/export_blender_scene.py"><code>export_blender_scene.py</code></a> → <a href="tools/blender_render.py"><code>blender_render.py</code></a>.</sub></p>
 
 ## Highlights
 
@@ -171,8 +184,11 @@ tools/
   csv_to_npz_local.py  mjlab motion conversion, local (no WandB)
   expand_checkpoint.py widen a policy's inputs for new observations
   eval_render_local.py headless evaluation metrics + video
+  export_blender_scene.py  dumped rollout -> meshes + per-frame geom poses
+  blender_render.py    Cycles night-match render (pitch, stands, floodlights, two-shot camera)
   make_readme_*.py     the figures and GIFs on this page
-slurm/                 cluster jobs: stage1_gvhmr.sbatch (video -> robot motion), stage0_track.sbatch (train/eval)
+slurm/                 cluster jobs: stage1_gvhmr.sbatch (video -> robot motion), stage0_track.sbatch (train/eval),
+                       blender_render.sbatch (Cycles render on a GPU node)
 setup/                 pinned third-party installs, body-model linking
 data/retarget/         the retargeted kick (Unitree CSV: xyz, quat xyzw, 29 joints) + stats
 ```
@@ -193,6 +209,12 @@ python tools/expand_checkpoint.py --src <kick model.pt> --dst logs/rsl_rl/g1_kic
   --actor-extra 3:3.0 3:6.0 --critic-extra 3:3.0 3:6.0 1:0.5
 STAGE=3 TASK=G1-Kick-Ball-Flat EXP=g1_kick_ball MOTION=kick_air06 CSV=... CSV_FPS=75 ITERS=5000 \
   RESUME_RUN=warmstart RESUME_CKPT=model.pt sbatch slurm/stage0_track.sbatch
+# path-traced render of one rollout (Blender 5.1, GPU)
+python tools/eval_render_local.py --task G1-Kick-Ball-Guard-Flat --checkpoint-file <model.pt> \
+  --motion-file data/motions/kick_land_lie.npz --single-kick --flight-time-s 5 --seed 7 \
+  --dump-states --no-video --output-dir outputs/eval/states
+python tools/export_blender_scene.py outputs/eval/states
+SCENE=outputs/eval/states/blender NAME=goal_cycles sbatch slurm/blender_render.sbatch
 ```
 
 Written for a SLURM cluster (WPI Turing): MuJoCo renders with OSMesa

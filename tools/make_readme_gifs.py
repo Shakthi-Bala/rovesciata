@@ -4,6 +4,7 @@
 docs/media/hero.gif: broadcast replay | GVHMR 3D body | G1 retarget | G1 physics + ball,
   synchronised at the replay's ~3x slow motion (87 frames).
 docs/media/sim_real_speed.gif: one real-speed physics kick cycle with the ball (0.8 s airtime policy).
+docs/media/goal_cycles.gif (--cycles): the Blender Cycles render of a scoring kick.
 """
 
 import glob
@@ -127,7 +128,23 @@ def goal_gif():
   to_gif(fr, OUT / "goal.gif", fps=25, width=640)
 
 
+def cycles_gif(name="goal_cycles", width=720, hold=12):
+  """Blender Cycles render (slurm/blender_render.sbatch) -> docs/media/<name>.gif, last frame held."""
+  src = ROOT / "outputs/blender" / name
+  frames = sorted(src.glob("frame_*.png"))
+  pal = (f"scale={width}:-1:flags=lanczos,tpad=stop_mode=clone:stop={hold},split[a][b];"
+         "[a]palettegen=max_colors=128:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4")  # crowd noise
+  # error-diffusion dithering made the stands ~2x bigger
+  path = OUT / f"{name}.gif"
+  subprocess.run([FF, "-loglevel", "error", "-y", "-framerate", "25", "-i", str(src / "frame_%04d.png"), "-vf", pal,
+                  "-loop", "0", str(path)], check=True)
+  print(f"wrote {path} ({path.stat().st_size / 1e6:.1f} MB, {len(frames)} frames)")
+
+
 if __name__ == "__main__":
   import sys
 
-  goal_gif() if "--goal-only" in sys.argv else (main(), goal_gif())
+  if "--cycles" in sys.argv:
+    cycles_gif()
+  else:
+    goal_gif() if "--goal-only" in sys.argv else (main(), goal_gif())

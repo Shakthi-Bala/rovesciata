@@ -519,17 +519,17 @@ def main():
   strike_xy = pelvis[strike, :2]
   cut = strike + 8
   cam1, t1 = camera("cam_side", 100, 2.8, None)
-  cam1.location = (*(strike_xy + 13.0 * lat[:2]), 2.4)
+  cam1.location = (*(strike_xy + 13.0 * lat[:2]), 1.3)
   body = smooth_track(pelvis.copy(), 6)
   body[:, 2] = np.clip(body[:, 2] + 0.15, 0.7, None)
   for f in range(f0, min(cut, f1) + 1):
     t1.location = body[f].tolist()
     t1.keyframe_insert("location", frame=f - f0 + 1)
 
-  cam2, t2 = camera("cam_reverse", 32, 6.0, None)
-  away = strike_xy - 7.5 * gd[:2] + 2.2 * lat[:2]  # in front of the kicker, slightly off-axis
-  cam2.location = (*away, 1.7)
-  t2.location = (*(gc[:2] - 0.5 * gd[:2] + 0.25 * (strike_xy - gc[:2]) * 0), 1.1)
+  cam2, t2 = camera("cam_reverse", 40, 6.0, None)
+  away = strike_xy - 6.0 * gd[:2] + 1.5 * lat[:2]  # in front of the kicker, slightly off-axis
+  cam2.location = (*away, 1.6)
+  t2.location = (*gc[:2], 0.6)
   cam2.data.dof.focus_distance = float(np.linalg.norm(away - strike_xy)) + 2.0
   cam2.data.dof.focus_object = None
 
