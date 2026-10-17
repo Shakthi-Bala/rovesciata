@@ -27,10 +27,12 @@ $BLENDER -b --factory-startup -P tools/blender_render.py -- --scene "${SCENE:?}"
 N=$(ls "$OUT"/frame_*.png | wc -l)
 echo "[render] $N frames in $(( ($(date +%s) - START) / 60 )) min"
 # REPLAY caption from the first replay frame on (shots.json), light vignette
-R0=$(python3 -c "import json;s=json.load(open('$OUT/shots.json'));print(next(x['first_frame'] for x in s if x['shot'].startswith('replay'))-1)")
+read R0 R1 < <(python3 -c "
+import json;s=json.load(open('$OUT/shots.json'));r=[x for x in s if x['shot'].startswith('replay')]
+print(r[0]['first_frame']-1, r[-1]['first_frame']+r[-1]['frames']-2)")
 FONT=/scratch/$USER/envs/fonts/DejaVuSans-Bold.ttf   # GPU nodes have no system fonts
 $FF -loglevel error -y -framerate 50 -i "$OUT/frame_%04d.png" \
-  -vf "vignette=PI/6,drawtext=fontfile=$FONT:text='REPLAY':x=w*0.04:y=h*0.06:fontsize=h*0.045:fontcolor=white:box=1:boxcolor=0x0b2a6bcc:boxborderw=18:enable='gte(n\,$R0)'" \
+  -vf "vignette=PI/6,drawtext=fontfile=$FONT:text='REPLAY':x=w*0.04:y=h*0.06:fontsize=h*0.045:fontcolor=white:box=1:boxcolor=0x0b2a6bcc:boxborderw=18:enable='between(n\,$R0\,$R1)'" \
   -c:v libx264 -preset slow -crf 17 -pix_fmt yuv420p "$OUT/$NAME.mp4"
 $FF -loglevel error -y -i "$OUT/$NAME.mp4" -vf scale=1280:-2 -c:v libx264 -crf 24 -pix_fmt yuv420p "$OUT/${NAME}_720p.mp4"
 python3 tools/notify.py --color blue --title "🎬 Stadium render done: $NAME" "$N frames, $(( ($(date +%s) - START) / 60 )) min" "$OUT/${NAME}_720p.mp4" || true

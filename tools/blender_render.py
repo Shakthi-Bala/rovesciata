@@ -410,6 +410,30 @@ def main():
     ("replay_reverse", strike, min(T - 1, goal_f + 40), 1.5,
      lambda s: (sp[0] - 6.0, sp[1] - 1.6, 1.6), lambda s: (0.0, 0.0, 0.7), lambda s: 40.0, 6.0),
   ]
+  # celebration (long rollouts): live steadicam from the get-up through Ronaldo's run, then a slow
+  # push-in on the hands-on-hips stance
+  if T > goal_f + 400:
+    zs = pel_p[:, 2]
+    getup = int(next(f for f in range(goal_f + 50, T) if zs[f] > 0.4))
+    sp_xy = np.linalg.norm(np.diff(pel_p[:, :2], axis=0), axis=1) / dt
+    sp_xy = np.convolve(sp_xy, np.ones(25) / 25, mode="same")  # ignore balance sway
+    tail_max = np.maximum.accumulate(sp_xy[::-1])[::-1]  # max speed from each frame to the end
+    still = np.nonzero(tail_max < 0.15)[0]
+    stance = int(still[0]) if len(still) else T - 1
+    pel_s = damped(pel_p, 10)
+    run = pel_p[stance, :2] - pel_p[min(getup + 150, stance - 1), :2]
+    run_dir = run / max(np.linalg.norm(run), 1e-6)
+    perp = np.array([run_dir[1], -run_dir[0]])
+    end = pel_p[stance]
+    print(f"[blender] celebration: get-up frame {getup}, stance from frame {stance}, run dir {np.round(run_dir, 2)}")
+    shots += [
+      ("celebration", max(goal_f + 40, getup - 50), stance + 25, 1.0,
+       lambda s: (*(pel_s[int(s), :2] + 8.5 * perp - 1.5 * run_dir), 1.8),
+       lambda s: (*pel_s[int(s), :2], pel_s[int(s), 2] + 0.25), lambda s: 55.0, 2.8),
+      ("stance", stance - 25, min(T - 1, stance + 225), 1.0,
+       lambda s: (*(end[:2] + 4.2 * run_dir), 1.25), lambda s: (end[0], end[1], end[2] + 0.35),
+       lambda s: 35.0 + 25.0 * ramp(s, stance - 25, stance + 225), 2.0),
+    ]
   if a.only:
     keep = set(a.only.split(","))
     shots = [x for x in shots if x[0] in keep]
