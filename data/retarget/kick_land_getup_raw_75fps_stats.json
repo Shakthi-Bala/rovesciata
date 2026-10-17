@@ -1,0 +1,24 @@
+{
+ "base_frames": 199,
+ "segments": [
+  {
+   "csv": "data/lafan1_g1/fallAndGetUp1_subject1.csv",
+   "frames": [
+    2895,
+    3012
+   ],
+   "start_frame": 199,
+   "added_frames": 293,
+   "yaw_deg": 54.047294249703725
+  }
+ ],
+ "frames": 552,
+ "fps": 75.0,
+ "duration_s": 7.36,
+ "lowest_point_min_max_after_base": [
+  -0.1937515686398223,
+  0.05284597351749083
+ ],
+ "root_speed_max_mps": 2.249216195677909,
+ "root_speed_mean_celebration_mps": 0.5755698716140987
+}
