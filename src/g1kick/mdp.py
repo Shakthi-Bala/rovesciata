@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from mjlab.tasks.tracking.mdp.commands import MotionCommand, MotionCommandCfg
+from mjlab.tasks.tracking.mdp.rewards import _get_body_indexes
 from mjlab.utils.lab_api.math import quat_apply, quat_apply_inverse, sample_uniform
 
 if TYPE_CHECKING:
@@ -353,3 +354,42 @@ def bad_joint_deviation(env: ManagerBasedRlEnv, command_name: str, joint_names: 
                         threshold: float) -> torch.Tensor:
   """Terminate when any guarded joint is more than `threshold` rad off the reference."""
   return (_joint_dev(env, command_name, joint_names).abs() > threshold).any(-1)
+
+
+
+# --- Get-up: tracking terminations that loosen after touchdown ---------------------------------
+# ball13 learned to stand up from the *reference* lying pose, but its own landing pose is flatter,
+# so the strict anchor/ee terminations ended every episode at the landing and the get-up from
+# the robot's real landing state was never practised. After relax_from_s the thresholds are
+# multiplied by a scale that decays linearly from relax_scale back to 1 at the motion's end, so
+# the robot must still be standing (tracking) by the end, or it takes the fall penalty.
+def _relax_scale(env: ManagerBasedRlEnv, cmd: "KickBallMotionCommand", relax_from_s: float,
+                 relax_scale: float) -> torch.Tensor:
+  t = cmd.motion_time()
+  t_end = (cmd.motion.time_step_total - 1) * env.step_dt
+  frac = ((t_end - t) / max(t_end - relax_from_s, 1e-6)).clamp(0.0, 1.0)
+  return torch.where(t >= relax_from_s, 1.0 + (relax_scale - 1.0) * frac, torch.ones_like(t))
+
+
+def relaxed_anchor_pos_z(env: ManagerBasedRlEnv, command_name: str, threshold: float,
+                         relax_from_s: float, relax_scale: float) -> torch.Tensor:
+  cmd: KickBallMotionCommand = env.command_manager.get_term(command_name)
+  err = (cmd.anchor_pos_w[:, 2] - cmd.robot_anchor_pos_w[:, 2]).abs()
+  return err > threshold * _relax_scale(env, cmd, relax_from_s, relax_scale)
+
+
+def relaxed_anchor_ori(env: ManagerBasedRlEnv, command_name: str, threshold: float,
+                       relax_from_s: float, relax_scale: float) -> torch.Tensor:
+  cmd: KickBallMotionCommand = env.command_manager.get_term(command_name)
+  g = cmd.robot.data.gravity_vec_w
+  err = (quat_apply_inverse(cmd.anchor_quat_w, g)[:, 2] - quat_apply_inverse(cmd.robot_anchor_quat_w, g)[:, 2]).abs()
+  return err > threshold * _relax_scale(env, cmd, relax_from_s, relax_scale)
+
+
+
+def relaxed_body_pos_z(env: ManagerBasedRlEnv, command_name: str, threshold: float, body_names: tuple[str, ...],
+                       relax_from_s: float, relax_scale: float) -> torch.Tensor:
+  cmd: KickBallMotionCommand = env.command_manager.get_term(command_name)
+  ids = _get_body_indexes(cmd, body_names)
+  err = (cmd.body_pos_relative_w[:, ids, 2] - cmd.robot_body_pos_w[:, ids, 2]).abs()
+  return (err > (threshold * _relax_scale(env, cmd, relax_from_s, relax_scale))[:, None]).any(-1)

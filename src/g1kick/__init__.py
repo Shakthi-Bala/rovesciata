@@ -10,6 +10,8 @@ TASK_ID = "G1-Kick-Ball-Flat"
 LANDING_TASK_ID = "G1-Kick-Ball-Landing-Flat"  # + fall penalty, for kick -> landing -> get-up
 GETUP_TASK_ID = "G1-Kick-Ball-Getup-Flat"  # + fall penalty + 50% of resets in the get-up phase
 GUARD_TASK_ID = "G1-Kick-Ball-Guard-Flat"  # + fall penalty + hip joint guard (no leg twisting)
+GETUP_RELAX_TASK_ID = "G1-Kick-Ball-Guard-Relax-Flat"  # + tracking terminations loosened after touchdown
+TOUCHDOWN_S = 1.33  # kick_with_landing_75fps: touchdown at frame 100
 
 
 def _rl_cfg():
@@ -46,6 +48,15 @@ register_mjlab_task(
   task_id=GUARD_TASK_ID,
   env_cfg=g1_kick_ball_env_cfg(fall_penalty=200.0, joint_guard=True),
   play_env_cfg=g1_kick_ball_env_cfg(play=True, fall_penalty=200.0, joint_guard=True),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
+
+register_mjlab_task(
+  task_id=GETUP_RELAX_TASK_ID,
+  env_cfg=g1_kick_ball_env_cfg(fall_penalty=200.0, joint_guard=True, relax_after_landing_s=TOUCHDOWN_S),
+  play_env_cfg=g1_kick_ball_env_cfg(play=True, fall_penalty=200.0, joint_guard=True,
+                                    relax_after_landing_s=TOUCHDOWN_S),
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )

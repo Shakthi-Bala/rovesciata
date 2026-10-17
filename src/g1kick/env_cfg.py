@@ -86,7 +86,8 @@ GUARDED_JOINTS = ("left_hip_yaw_joint", "right_hip_yaw_joint", "left_hip_roll_jo
 
 
 def g1_kick_ball_env_cfg(play: bool = False, fall_penalty: float = 0.0,
-                         getup_bias_prob: float = 0.0, joint_guard: bool = False) -> ManagerBasedRlEnvCfg:
+                         getup_bias_prob: float = 0.0, joint_guard: bool = False,
+                         relax_after_landing_s: float | None = None) -> ManagerBasedRlEnvCfg:
   """fall_penalty > 0 adds a one-time -fall_penalty reward on early termination. Without it the
   big kick rewards make falling during the landing nearly free (the next episode often starts
   with a fresh kick), so the landing was never learned."""
@@ -162,4 +163,14 @@ def g1_kick_ball_env_cfg(play: bool = False, fall_penalty: float = 0.0,
     cfg.terminations["hip_guard"] = TerminationTermCfg(
       func=mdp.bad_joint_deviation,
       params={"command_name": "motion", "joint_names": GUARDED_JOINTS, "threshold": 1.0})
+  if relax_after_landing_s is not None:  # see mdp.relaxed_anchor_pos_z: get-up from own landing pose
+    terms = cfg.terminations
+    relax = {"command_name": "motion", "relax_from_s": relax_after_landing_s, "relax_scale": 3.0}
+    terms["anchor_pos"].func = mdp.relaxed_anchor_pos_z
+    terms["anchor_pos"].params = {**relax, "threshold": terms["anchor_pos"].params["threshold"]}
+    terms["anchor_ori"].func = mdp.relaxed_anchor_ori
+    terms["anchor_ori"].params = {**relax, "threshold": terms["anchor_ori"].params["threshold"]}
+    p = terms["ee_body_pos"].params
+    terms["ee_body_pos"].func = mdp.relaxed_body_pos_z
+    terms["ee_body_pos"].params = {**relax, "threshold": p["threshold"], "body_names": p["body_names"]}
   return cfg
