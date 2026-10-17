@@ -1,0 +1,54 @@
+{
+ "base_frames": 199,
+ "segments": [
+  {
+   "csv": "data/lafan1_g1/fallAndGetUp1_subject1.csv",
+   "frames": [
+    2895,
+    3012
+   ],
+   "start_frame": 199,
+   "added_frames": 293,
+   "yaw_deg": 54.047294249703725
+  },
+  {
+   "csv": "data/retarget/celeb_arms_f14-64_static_25fps.csv",
+   "frames": [
+    0,
+    50
+   ],
+   "start_frame": 492,
+   "added_frames": 202,
+   "yaw_deg": -133.89155857415645
+  },
+  {
+   "csv": "data/retarget/celeb_run_f4-103_static_25fps.csv",
+   "frames": [
+    0,
+    99
+   ],
+   "start_frame": 694,
+   "added_frames": 444,
+   "yaw_deg": -99.59234230733566
+  },
+  {
+   "csv": "data/retarget/hands_on_hips_30fps.csv",
+   "frames": [
+    0,
+    89
+   ],
+   "start_frame": 1138,
+   "added_frames": 223,
+   "yaw_deg": -74.478059809765
+  }
+ ],
+ "frames": 1361,
+ "fps": 75.0,
+ "duration_s": 18.14666666666667,
+ "lowest_point_min_max_after_base": [
+  -0.1937515686398223,
+  0.0700151013832663
+ ],
+ "root_speed_max_mps": 3.4729159816536037,
+ "root_speed_mean_celebration_mps": 0.9077495775486666
+}

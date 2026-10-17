@@ -77,13 +77,15 @@ def main():
   ap = argparse.ArgumentParser()
   ap.add_argument("--base", required=True)
   ap.add_argument("--base-fps", type=float, default=75.0)
-  ap.add_argument("--seg", action="append", required=True, help="csv:fps:start:end (frames of that clip)")
+  ap.add_argument("--seg", action="append", required=True,
+                  help="csv:fps:start:end[:blend_s] (frames of that clip; optional per-segment blend)")
   ap.add_argument("--blend-s", type=float, default=0.4)
   ap.add_argument("--ease-in-s", type=float, default=0.8)
   ap.add_argument("--ease-in-seg", type=int, default=0, help="which --seg starts from standing still")
   ap.add_argument("--ease-in-speed", type=float, default=0.25)
   ap.add_argument("--ease-out-s", type=float, default=0.8)
   ap.add_argument("--ease-out-speed", type=float, default=0.3)
+  ap.add_argument("--ease-out-seg", type=int, default=-1, help="which --seg slows to a stop (default: last)")
   ap.add_argument("--settle-s", type=float, default=0.6, help="hold at the end (blended to the last pose)")
   ap.add_argument("--robot", default="unitree_g1")
   ap.add_argument("--out", required=True)
@@ -95,15 +97,17 @@ def main():
   q = load(a.base)
   info = {"base_frames": len(q), "segments": []}
   for i, spec in enumerate(a.seg):
-    path, sfps, s0, s1 = spec.rsplit(":", 3)
+    parts = spec.split(":")
+    path, sfps, s0, s1 = parts[:4]
+    blend_s = float(parts[4]) if len(parts) > 4 else a.blend_s
     raw = load(path)[int(s0):int(s1) + 1]
     t_in = np.arange(len(raw)) / float(sfps)
-    last = i == len(a.seg) - 1
+    last = i == (a.ease_out_seg % len(a.seg))
     t_out = warp_times(t_in[-1], fps, a.ease_in_s if i == a.ease_in_seg else 0.0, a.ease_in_speed,
                        a.ease_out_s if last else 0.0, a.ease_out_speed)
     seg = sample(raw, t_in, t_out)
     n0 = len(q)
-    q, dyaw = append(model, q, seg, int(round(a.blend_s * fps)))
+    q, dyaw = append(model, q, seg, int(round(blend_s * fps)))
     info["segments"].append({"csv": path, "frames": [int(s0), int(s1)], "start_frame": n0,
                              "added_frames": len(q) - n0, "yaw_deg": dyaw})
   if a.settle_s > 0:
