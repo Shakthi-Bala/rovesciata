@@ -418,7 +418,7 @@ def main():
     sp_xy = np.linalg.norm(np.diff(pel_p[:, :2], axis=0), axis=1) / dt
     sp_xy = np.convolve(sp_xy, np.ones(25) / 25, mode="same")  # ignore balance sway
     tail_max = np.maximum.accumulate(sp_xy[::-1])[::-1]  # max speed from each frame to the end
-    still = np.nonzero(tail_max < 0.15)[0]
+    still = np.nonzero(tail_max < 0.25)[0]  # standing balance sway stays below ~0.2 m/s
     stance = int(still[0]) if len(still) else T - 1
     pel_s = damped(pel_p, 10)
     run = pel_p[stance, :2] - pel_p[min(getup + 150, stance - 1), :2]
