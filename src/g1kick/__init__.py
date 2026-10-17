@@ -4,6 +4,7 @@ from mjlab.tasks.registry import register_mjlab_task
 from mjlab.tasks.tracking.config.g1.rl_cfg import unitree_g1_tracking_ppo_runner_cfg
 from mjlab.tasks.tracking.rl import MotionTrackingOnPolicyRunner
 
+from .cross import g1_cross_ball_env_cfg
 from .env_cfg import g1_kick_ball_env_cfg
 
 TASK_ID = "G1-Kick-Ball-Flat"
@@ -57,6 +58,16 @@ register_mjlab_task(
   env_cfg=g1_kick_ball_env_cfg(fall_penalty=200.0, joint_guard=True, relax_after_landing_s=TOUCHDOWN_S),
   play_env_cfg=g1_kick_ball_env_cfg(play=True, fall_penalty=200.0, joint_guard=True,
                                     relax_after_landing_s=TOUCHDOWN_S),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
+
+CROSS_TASK_ID = "G1-Cross-Ball-Flat"  # Carvajal: deliver the cross onto the bicycle-kick strike point
+
+register_mjlab_task(
+  task_id=CROSS_TASK_ID,
+  env_cfg=g1_cross_ball_env_cfg(),
+  play_env_cfg=g1_cross_ball_env_cfg(play=True),
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )
