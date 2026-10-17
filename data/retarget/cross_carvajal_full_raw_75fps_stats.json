@@ -1,0 +1,44 @@
+{
+ "base_frames": 38,
+ "segments": [
+  {
+   "csv": "data/retarget/celeb_run_f4-103_static_25fps.csv",
+   "frames": [
+    20,
+    50
+   ],
+   "start_frame": 38,
+   "added_frames": 160,
+   "yaw_deg": -34.18100208380609
+  },
+  {
+   "csv": "data/retarget/cross_carvajal_f5-50_static_75fps.csv",
+   "frames": [
+    2,
+    45
+   ],
+   "start_frame": 198,
+   "added_frames": 43,
+   "yaw_deg": 53.083016103633085
+  },
+  {
+   "csv": "data/retarget/stand_still_30fps.csv",
+   "frames": [
+    0,
+    35
+   ],
+   "start_frame": 241,
+   "added_frames": 88,
+   "yaw_deg": -83.7483289160501
+  }
+ ],
+ "frames": 329,
+ "fps": 75.0,
+ "duration_s": 4.386666666666667,
+ "lowest_point_min_max_after_base": [
+  -0.03704268251201911,
+  0.05965482591118787
+ ],
+ "root_speed_max_mps": 4.206785658038744,
+ "root_speed_mean_celebration_mps": 1.4211927505506885
+}

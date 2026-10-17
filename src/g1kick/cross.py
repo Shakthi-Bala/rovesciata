@@ -129,7 +129,10 @@ def cross_delivery(env: ManagerBasedRlEnv, command_name: str, std_d: float, std_
   return torch.where(active, r, torch.zeros_like(r))
 
 
-def g1_cross_ball_env_cfg(play: bool = False, fall_penalty: float = 200.0) -> ManagerBasedRlEnvCfg:
+def g1_cross_ball_env_cfg(play: bool = False, fall_penalty: float = 200.0,
+                          relax_after_s: float | None = 2.6) -> ManagerBasedRlEnvCfg:
+  """relax_after_s: loosen the tracking terminations from just before the strike (x2.5, back to x1
+  at the motion end) so the follow-through -> recovery to standing can be practised."""
   from mjlab.entity import EntityCfg
   from mjlab.envs.mdp.rewards import is_terminated
   from mjlab.sensor import ContactMatch, ContactSensorCfg
@@ -171,4 +174,14 @@ def g1_cross_ball_env_cfg(play: bool = False, fall_penalty: float = 200.0) -> Ma
     params={"command_name": "motion", "std_d": 1.5, "std_t": 0.3, "duration_s": 0.3})
   if fall_penalty > 0:
     cfg.rewards["fall"] = RewardTermCfg(func=is_terminated, weight=-fall_penalty)
+  if relax_after_s is not None:
+    terms = cfg.terminations
+    relax = {"command_name": "motion", "relax_from_s": relax_after_s, "relax_scale": 2.5}
+    terms["anchor_pos"].func = mdp.relaxed_anchor_pos_z
+    terms["anchor_pos"].params = {**relax, "threshold": terms["anchor_pos"].params["threshold"]}
+    terms["anchor_ori"].func = mdp.relaxed_anchor_ori
+    terms["anchor_ori"].params = {**relax, "threshold": terms["anchor_ori"].params["threshold"]}
+    p = terms["ee_body_pos"].params
+    terms["ee_body_pos"].func = mdp.relaxed_body_pos_z
+    terms["ee_body_pos"].params = {**relax, "threshold": p["threshold"], "body_names": p["body_names"]}
   return cfg
