@@ -99,3 +99,15 @@ register_mjlab_task(
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )
+
+# Carvajal's real cross is a cut-back: inside of the right foot, back across his run to his left.
+# Monocular reconstruction turned the swing forward-right, so deliver 80 deg left of the swing.
+CROSS_CUTBACK_TASK_ID = "G1-Cross-Ball-Cutback-Flat"
+
+register_mjlab_task(
+  task_id=CROSS_CUTBACK_TASK_ID,
+  env_cfg=g1_cross_ball_env_cfg(target_az_deg=80.0),
+  play_env_cfg=g1_cross_ball_env_cfg(play=True, target_az_deg=80.0),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)

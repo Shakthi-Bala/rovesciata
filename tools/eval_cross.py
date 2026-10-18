@@ -31,13 +31,14 @@ def main():
   ap.add_argument("--out", type=Path, required=True)
   ap.add_argument("--num-envs", type=int, default=256)
   ap.add_argument("--seed", type=int, default=7)
+  ap.add_argument("--task", default=TASK)
   ap.add_argument("--dump-states", action="store_true",
                   help="also save every env's qpos over the motion + model.mjb (for the joint render)")
   a = ap.parse_args()
   a.out.mkdir(parents=True, exist_ok=True)
 
-  cfg = load_env_cfg(TASK, play=True)
-  agent = load_rl_cfg(TASK)
+  cfg = load_env_cfg(a.task, play=True)
+  agent = load_rl_cfg(a.task)
   cfg.scene.num_envs = a.num_envs
   cfg.seed = a.seed
   cmd_cfg = cfg.commands["motion"]
@@ -46,7 +47,7 @@ def main():
   cfg.terminations = {k: v for k, v in cfg.terminations.items() if k == "time_out"}
   env = ManagerBasedRlEnv(cfg=cfg, device="cuda:0")
   venv = RslRlVecEnvWrapper(env, clip_actions=agent.clip_actions)
-  runner = (load_runner_cls(TASK) or MjlabOnPolicyRunner)(venv, asdict(agent), device="cuda:0")
+  runner = (load_runner_cls(a.task) or MjlabOnPolicyRunner)(venv, asdict(agent), device="cuda:0")
   runner.load(a.checkpoint_file, load_cfg={"actor": True}, strict=True, map_location="cuda:0")
   policy = runner.get_inference_policy(device="cuda:0")
   cmd = env.command_manager.get_term("motion")
