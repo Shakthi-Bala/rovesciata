@@ -97,7 +97,8 @@ GUARDED_JOINTS = ("left_hip_yaw_joint", "right_hip_yaw_joint", "left_hip_roll_jo
 def g1_kick_ball_env_cfg(play: bool = False, fall_penalty: float = 0.0,
                          getup_bias_prob: float = 0.0, joint_guard: bool = False,
                          relax_after_landing_s: float | None = None,
-                         cross_file: str | None = None, cross_file_prob: float = 0.8) -> ManagerBasedRlEnvCfg:
+                         cross_file: str | None = None, cross_file_prob: float = 0.8,
+                         adaptive_runup: bool = False) -> ManagerBasedRlEnvCfg:
   """fall_penalty > 0 adds a one-time -fall_penalty reward on early termination. Without it the
   big kick rewards make falling during the landing nearly free (the next episode often starts
   with a fresh kick), so the landing was never learned."""
@@ -132,7 +133,9 @@ def g1_kick_ball_env_cfg(play: bool = False, fall_penalty: float = 0.0,
   fields = {k: getattr(old, k) for k in old.__dataclass_fields__}
   cfg.commands["motion"] = mdp.KickBallMotionCommandCfg(**fields, contact_window_s=0.15,
                                                         getup_bias_prob=getup_bias_prob,
-                                                        cross_file=cross_file, cross_file_prob=cross_file_prob)
+                                                        cross_file=cross_file, cross_file_prob=cross_file_prob,
+                                                        cross_reposition=not adaptive_runup,
+                                                        adaptive_runup=adaptive_runup)
 
   # Observations: ball terms appended at the END (checkpoint widening relies on it).
   actor = cfg.observations["actor"].terms

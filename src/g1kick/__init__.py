@@ -84,3 +84,18 @@ register_mjlab_task(
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )
+
+# Linked: the kicker starts at its own spot and bends its run-up onto the path of a cross actually
+# delivered by the crosser policy (cross5, 1k recorded crosses), reacting once the ball is in the air.
+LINKED_TASK_ID = "G1-Kick-Ball-Carvajal-Linked-Flat"
+_CARVAJAL_1K = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "data/crosses/carvajal_cross5_1k.npz")
+
+register_mjlab_task(
+  task_id=LINKED_TASK_ID,
+  env_cfg=g1_kick_ball_env_cfg(fall_penalty=200.0, joint_guard=True, relax_after_landing_s=TOUCHDOWN_S,
+                               cross_file=_CARVAJAL_1K, cross_file_prob=0.9, adaptive_runup=True),
+  play_env_cfg=g1_kick_ball_env_cfg(play=True, fall_penalty=200.0, joint_guard=True, relax_after_landing_s=TOUCHDOWN_S,
+                                    cross_file=_CARVAJAL_1K, cross_file_prob=1.0, adaptive_runup=True),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)

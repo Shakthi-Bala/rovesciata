@@ -75,6 +75,8 @@ class KickBallMotionCommand(MotionCommand):
     self.metrics["ball_goal_speed"] = torch.zeros(n, device=self.device)
     self.metrics["shot_on_target"] = torch.zeros(n, device=self.device)
     self.metrics["goal_scored"] = torch.zeros(n, device=self.device)
+    self.shift_target = torch.zeros(n, 3, device=self.device)
+    self.shift_t0 = torch.zeros(n, device=self.device)
     self._recorded = self._load_recorded_crosses(cfg.cross_file, cfg.cross_reposition) if cfg.cross_file else None
     print(f"[KickBallMotionCommand] kick foot {self.kick_body_name}, contact step "
           f"{self.contact_step} ({self.t_contact:.3f} s), contact point {self.contact_point_m.tolist()}")
@@ -105,22 +107,32 @@ class KickBallMotionCommand(MotionCommand):
     c, s_ = math.cos(yaw), math.sin(yaw)
     R = torch.tensor([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]], device=dev)
     pos, vel = pos @ R.T, vel @ R.T
-    if reposition:
+    shift = torch.zeros_like(pos)
+    if reposition or self.cfg.adaptive_runup:
       a = 4.905
       disc = vel[:, 2] ** 2 + 4 * a * pos[:, 2]
       ok = disc >= 0
       t_h = torch.where(ok, (vel[:, 2] + disc.clamp(min=0.0).sqrt()) / (2 * a), remaining)
       p_h = pos + vel * t_h[:, None] + 0.5 * self.g * t_h[:, None] ** 2
-      pos = pos - torch.where(ok[:, None], p_h, torch.zeros_like(p_h))
+      p_h = torch.where(ok[:, None], p_h, torch.zeros_like(p_h))
       remaining = torch.where(ok, t_h, remaining)
+      if self.cfg.adaptive_runup:  # ball path unchanged; the kicker runs to where it comes down
+        shift[:, :2] = p_h[:, :2]
+        n = shift.norm(dim=-1, keepdim=True)
+        shift = shift * (n.clamp(max=self.cfg.runup_max_shift) / n.clamp(min=1e-6))
+      else:
+        pos = pos - p_h
     print(f"[KickBallMotionCommand] {len(pos)} recorded crosses from {path} (p={self.cfg.cross_file_prob})")
-    return pos, vel, remaining
+    if self.cfg.adaptive_runup:
+      print(f"[KickBallMotionCommand] adaptive run-up: median shift {float(shift.norm(dim=-1).median()):.2f} m")
+    return pos, vel, remaining, shift
 
   def _sample_cross(self, env_ids: torch.Tensor) -> None:
     self._sample_scripted_cross(env_ids)
     if self._recorded is None or not len(env_ids):
       return
-    pos, vel, remaining = self._recorded
+    pos, vel, remaining, shift = self._recorded
+    self.shift_target[env_ids] = 0.0
     use = torch.rand(len(env_ids), device=self.device) < self.cfg.cross_file_prob
     if not use.any():
       return
@@ -130,6 +142,10 @@ class KickBallMotionCommand(MotionCommand):
     self.launch_pos[ids] = pos[j] + self.contact_point_m[None] + origin
     self.launch_vel[ids] = vel[j]
     self.launch_time[ids] = self.t_contact - remaining[j]
+    self.shift_target[ids] = shift[j]
+    # the kicker reads the cross once it has been in the air `runup_react_s` (ball state = 0.1 s
+    # after Carvajal's strike = launch_time) and bends its run-up onto the ball path by the strike
+    self.shift_t0[ids] = (self.launch_time[ids] + self.cfg.runup_react_s - 0.1).clamp(min=0.0, max=self.t_contact - 0.3)
 
   def _sample_scripted_cross(self, env_ids: torch.Tensor) -> None:
     m = len(env_ids)
@@ -191,14 +207,41 @@ class KickBallMotionCommand(MotionCommand):
         self.time_steps[ids] = torch.randint(lo, self.motion.time_step_total - 1, (len(ids),), device=self.device)
 
   def _resample_command(self, env_ids: torch.Tensor):
+    self._sample_cross(env_ids)  # first: the reference shift must be set before the RSI write
     super()._resample_command(env_ids)
-    self._sample_cross(env_ids)
     self._write_ball(env_ids)
 
   def reset_to_frame(self, env_ids: torch.Tensor, frame: int) -> None:
-    super().reset_to_frame(env_ids, frame)
     self._sample_cross(env_ids)
+    super().reset_to_frame(env_ids, frame)
     self._write_ball(env_ids)
+
+  # ---------------------------------------------------- adaptive run-up (reference shift)
+  def _ref_shift(self) -> tuple[torch.Tensor, torch.Tensor]:
+    """Per-env xy shift of the whole reference motion, ramped (smoothstep) from shift_t0 to the
+    strike and held afterwards, and its velocity."""
+    t = self.motion_time()
+    span = (self.t_contact - self.shift_t0).clamp(min=0.05)
+    u = ((t - self.shift_t0) / span).clamp(0.0, 1.0)
+    s = u * u * (3 - 2 * u)
+    ds = torch.where((u > 0) & (u < 1), 6 * u * (1 - u) / span, torch.zeros_like(u))
+    return self.shift_target * s[:, None], self.shift_target * ds[:, None]
+
+  @property
+  def body_pos_w(self) -> torch.Tensor:
+    return super().body_pos_w + self._ref_shift()[0][:, None, :]
+
+  @property
+  def anchor_pos_w(self) -> torch.Tensor:
+    return super().anchor_pos_w + self._ref_shift()[0]
+
+  @property
+  def body_lin_vel_w(self) -> torch.Tensor:
+    return super().body_lin_vel_w + self._ref_shift()[1][:, None, :]
+
+  @property
+  def anchor_lin_vel_w(self) -> torch.Tensor:
+    return super().anchor_lin_vel_w + self._ref_shift()[1]
 
   def _update_command(self, env_ids: torch.Tensor | None = None):
     if not self.cfg.hold_at_end:
@@ -300,6 +343,9 @@ class KickBallMotionCommandCfg(MotionCommandCfg):
   cross_file: str | None = None  # crosses delivered by the crosser policy (tools/eval_cross.py)
   cross_file_prob: float = 1.0  # fraction of resets that use a recorded cross
   cross_reposition: bool = True  # kicker moves its strike point onto the recorded ball path
+  adaptive_runup: bool = False  # instead: kicker starts at its spot and bends its run-up onto the path
+  runup_react_s: float = 0.15  # cross flight time before the kicker reacts
+  runup_max_shift: float = 2.5
 
   def build(self, env: ManagerBasedRlEnv) -> KickBallMotionCommand:
     return KickBallMotionCommand(self, env)
