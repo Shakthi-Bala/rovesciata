@@ -71,3 +71,16 @@ register_mjlab_task(
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )
+
+CARVAJAL_TASK_ID = "G1-Kick-Ball-Carvajal-Flat"  # Relax task, 80 % of crosses delivered by the crosser policy
+_CARVAJAL = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "data/crosses/carvajal_cross5.npz")
+
+register_mjlab_task(
+  task_id=CARVAJAL_TASK_ID,
+  env_cfg=g1_kick_ball_env_cfg(fall_penalty=200.0, joint_guard=True, relax_after_landing_s=TOUCHDOWN_S,
+                               cross_file=_CARVAJAL),
+  play_env_cfg=g1_kick_ball_env_cfg(play=True, fall_penalty=200.0, joint_guard=True,
+                                    relax_after_landing_s=TOUCHDOWN_S, cross_file=_CARVAJAL),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)

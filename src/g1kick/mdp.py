@@ -75,6 +75,7 @@ class KickBallMotionCommand(MotionCommand):
     self.metrics["ball_goal_speed"] = torch.zeros(n, device=self.device)
     self.metrics["shot_on_target"] = torch.zeros(n, device=self.device)
     self.metrics["goal_scored"] = torch.zeros(n, device=self.device)
+    self._recorded = self._load_recorded_crosses(cfg.cross_file, cfg.cross_reposition) if cfg.cross_file else None
     print(f"[KickBallMotionCommand] kick foot {self.kick_body_name}, contact step "
           f"{self.contact_step} ({self.t_contact:.3f} s), contact point {self.contact_point_m.tolist()}")
 
@@ -82,7 +83,55 @@ class KickBallMotionCommand(MotionCommand):
   def motion_time(self) -> torch.Tensor:
     return self.time_steps.float() * self._env.step_dt
 
+  def _load_recorded_crosses(self, path: str, reposition: bool):
+    """Crosses delivered by the crosser policy (tools/eval_cross.py crosses.npz): ball state 0.1 s
+    after Carvajal's strike, relative to his delivery target. Rotated so the delivery direction
+    matches this task's crosses (from the kicker's front-right); with `reposition` the kicker
+    reads the cross - its strike point is moved to where the ball comes down through strike
+    height - and timing puts the ball there at the contact frame."""
+    import numpy as np
+
+    d = np.load(path)
+    dev = self.device
+    pos = torch.tensor(d["pos_rel"], device=dev, dtype=torch.float32)
+    vel = torch.tensor(d["vel"], device=dev, dtype=torch.float32)
+    remaining = torch.tensor(d["arrive"] - float(d["t_after"]), device=dev, dtype=torch.float32)
+    dc = torch.tensor(d["target_dir"], device=dev, dtype=torch.float32)
+    f = self.fwd
+    r = torch.stack([f[1], -f[0], torch.zeros_like(f[0])])
+    az = math.radians(self.cfg.cross_from_deg)
+    uk = -(math.cos(az) * f + math.sin(az) * r)
+    yaw = math.atan2(float(uk[1]), float(uk[0])) - math.atan2(float(dc[1]), float(dc[0]))
+    c, s_ = math.cos(yaw), math.sin(yaw)
+    R = torch.tensor([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]], device=dev)
+    pos, vel = pos @ R.T, vel @ R.T
+    if reposition:
+      a = 4.905
+      disc = vel[:, 2] ** 2 + 4 * a * pos[:, 2]
+      ok = disc >= 0
+      t_h = torch.where(ok, (vel[:, 2] + disc.clamp(min=0.0).sqrt()) / (2 * a), remaining)
+      p_h = pos + vel * t_h[:, None] + 0.5 * self.g * t_h[:, None] ** 2
+      pos = pos - torch.where(ok[:, None], p_h, torch.zeros_like(p_h))
+      remaining = torch.where(ok, t_h, remaining)
+    print(f"[KickBallMotionCommand] {len(pos)} recorded crosses from {path} (p={self.cfg.cross_file_prob})")
+    return pos, vel, remaining
+
   def _sample_cross(self, env_ids: torch.Tensor) -> None:
+    self._sample_scripted_cross(env_ids)
+    if self._recorded is None or not len(env_ids):
+      return
+    pos, vel, remaining = self._recorded
+    use = torch.rand(len(env_ids), device=self.device) < self.cfg.cross_file_prob
+    if not use.any():
+      return
+    ids = env_ids[use]
+    j = torch.randint(0, len(pos), (len(ids),), device=self.device)
+    origin = self._env.scene.env_origins[ids]
+    self.launch_pos[ids] = pos[j] + self.contact_point_m[None] + origin
+    self.launch_vel[ids] = vel[j]
+    self.launch_time[ids] = self.t_contact - remaining[j]
+
+  def _sample_scripted_cross(self, env_ids: torch.Tensor) -> None:
     m = len(env_ids)
     c = self.cfg
     origin = self._env.scene.env_origins[env_ids]
@@ -248,6 +297,9 @@ class KickBallMotionCommandCfg(MotionCommandCfg):
   hold_at_end: bool = False  # single-kick evaluation: no wrap/relaunch, ball flies to the goal
   getup_bias_prob: float = 0.0  # fraction of resets started in [getup_start_s, end] (landing task)
   getup_start_s: float = 1.33  # touchdown of the stitched kick -> landing -> get-up motion
+  cross_file: str | None = None  # crosses delivered by the crosser policy (tools/eval_cross.py)
+  cross_file_prob: float = 1.0  # fraction of resets that use a recorded cross
+  cross_reposition: bool = True  # kicker moves its strike point onto the recorded ball path
 
   def build(self, env: ManagerBasedRlEnv) -> KickBallMotionCommand:
     return KickBallMotionCommand(self, env)

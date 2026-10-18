@@ -40,7 +40,7 @@ from mjlab.tasks.tracking.mdp.metrics import (
 from mjlab.utils.torch import configure_torch_backends
 
 
-def _use_recorded_crosses(command, env, path: str) -> None:
+def _use_recorded_crosses(command, env, path: str, position: bool = True) -> None:
   import math
 
   import numpy as np
@@ -59,6 +59,21 @@ def _use_recorded_crosses(command, env, path: str) -> None:
   R = torch.tensor([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], device=dev)
   pos, vel = pos.float() @ R.T, vel.float() @ R.T
   N = len(pos)
+  if position:
+    # The kicker reads the cross: shift its run-up so its strike point sits where the ball comes
+    # down through strike height (pos_rel is relative to that point, z = 0 at strike height).
+    a_ = 0.5 * 9.81
+    disc = vel[:, 2] ** 2 + 4 * a_ * pos[:, 2]
+    t_h = (vel[:, 2] + disc.clamp(min=0.0).sqrt()) / (2 * a_)  # descending crossing
+    ok = disc >= 0
+    t_h = torch.where(ok, t_h, remaining.float())
+    p_h = pos + vel * t_h[:, None] + 0.5 * torch.tensor([0.0, 0.0, -9.81], device=dev) * t_h[:, None] ** 2
+    shift = torch.where(ok[:, None], p_h, torch.zeros_like(p_h))
+    pos = pos - shift
+    remaining = torch.where(ok, t_h, remaining.float())
+    hs = shift[:, :2].norm(dim=-1)
+    print(f"[eval_render_local] kicker repositioned for {int(ok.sum())}/{N} crosses: shift median "
+          f"{float(hs.median()):.2f} m, 90th pct {float(hs.quantile(0.9)):.2f} m")
   print(f"[eval_render_local] replaying {N} recorded crosses (yaw {math.degrees(yaw):.1f} deg, "
         f"median remaining flight {float(remaining.median()):.2f} s)")
 
@@ -97,6 +112,7 @@ def main(
   dump_states: bool = False,
   no_video: bool = False,
   cross_file: str | None = None,
+  cross_no_position: bool = False,
 ):
   """Evaluate a tracking checkpoint from the motion start and render env 0.
 
@@ -174,7 +190,7 @@ def main(
 
   command = cast(MotionCommand, env.command_manager.get_term("motion"))
   if cross_file:
-    _use_recorded_crosses(command, env, cross_file)
+    _use_recorded_crosses(command, env, cross_file, position=not cross_no_position)
   if goal_cam and hasattr(command, "goal_center_m"):
     import math
 
