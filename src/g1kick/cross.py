@@ -121,7 +121,7 @@ class CrossBallMotionCommandCfg(KickBallMotionCommandCfg):
   max_strike_height: float = 0.3
   spawn_lead_s: float = 0.12  # ball appears at rest this long before the strike
   ball_ahead: float = 0.0  # ball centre ahead of the foot along the swing at the strike frame
-  cross_dist_m: float = 11.0  # bicycle-kick training crosses: 8-12 m
+  cross_dist_m: float = 9.0  # bicycle-kick training crosses: 8-12 m
   target_az_deg: float = 0.0
   target_height: float = 1.93  # ball height at the bicycle-kick contact
   flight_time_s: float = 1.15  # bicycle-kick training crosses: 1.0-1.3 s
@@ -200,10 +200,10 @@ def g1_cross_ball_env_cfg(play: bool = False, fall_penalty: float = 200.0,
                                                    params={"command_name": "motion"})
   cfg.rewards["kick_foot_ball_proximity"] = RewardTermCfg(
     func=mdp.kick_foot_ball_proximity, weight=6.0, params={"command_name": "motion", "std": 0.25, "window_s": 0.2})
-  cfg.rewards["cross_launch"] = RewardTermCfg(func=cross_launch, weight=4.0,
+  cfg.rewards["cross_launch"] = RewardTermCfg(func=cross_launch, weight=12.0,
                                               params={"command_name": "motion", "duration_s": 0.3})
   cfg.rewards["cross_delivery"] = RewardTermCfg(
-    func=cross_delivery, weight=8.0,
+    func=cross_delivery, weight=12.0,
     params={"command_name": "motion", "std_d": 3.0, "std_t": 0.4, "duration_s": 0.3})
   if fall_penalty > 0:
     cfg.rewards["fall"] = RewardTermCfg(func=is_terminated, weight=-fall_penalty)
