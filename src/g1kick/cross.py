@@ -120,7 +120,7 @@ class CrossBallMotionCommand(KickBallMotionCommand):
 class CrossBallMotionCommandCfg(KickBallMotionCommandCfg):
   max_strike_height: float = 0.3
   spawn_lead_s: float = 0.12  # ball appears at rest this long before the strike
-  ball_ahead: float = 0.10  # ball centre ahead of the foot along the swing at the strike frame
+  ball_ahead: float = 0.0  # ball centre ahead of the foot along the swing at the strike frame
   cross_dist_m: float = 11.0  # bicycle-kick training crosses: 8-12 m
   target_az_deg: float = 0.0
   target_height: float = 1.93  # ball height at the bicycle-kick contact
@@ -141,6 +141,22 @@ def cross_delivery(env: ManagerBasedRlEnv, command_name: str, std_d: float, std_
   miss, tt = cmd.predict_delivery()
   arrive = tt + (t - cmd.t_contact)
   r = torch.exp(-(miss / std_d) ** 2) * torch.exp(-((arrive - cmd.cfg.flight_time_s) / std_t) ** 2)
+  return torch.where(active, r, torch.zeros_like(r))
+
+
+def cross_launch(env: ManagerBasedRlEnv, command_name: str, duration_s: float) -> torch.Tensor:
+  """Dense shaping for the cross: right after the strike, ball speed toward the target
+  (horizontal, capped at what an on-target cross needs) and upward speed (lift)."""
+  cmd: CrossBallMotionCommand = env.command_manager.get_term(command_name)
+  t = cmd.motion_time()
+  active = cmd.kicked & (t > cmd.t_contact + 0.02) & (t <= cmd.t_contact + duration_s)
+  T = cmd.cfg.flight_time_s
+  v = cmd.ball.data.root_link_lin_vel_w
+  vh_des = cmd.cfg.cross_dist_m / T
+  vz_des = (cmd.cfg.target_height - cmd.cfg.ball_radius + 4.905 * T**2) / T
+  along = (v[:, :2] * cmd.target_dir[None, :2]).sum(-1).clamp(min=0.0, max=vh_des) / vh_des
+  lift = v[:, 2].clamp(min=0.0, max=vz_des) / vz_des
+  r = 0.6 * along + 0.4 * lift
   return torch.where(active, r, torch.zeros_like(r))
 
 
@@ -183,10 +199,12 @@ def g1_cross_ball_env_cfg(play: bool = False, fall_penalty: float = 200.0,
   cfg.rewards["kick_foot_contact"] = RewardTermCfg(func=mdp.kick_foot_contact, weight=5.0,
                                                    params={"command_name": "motion"})
   cfg.rewards["kick_foot_ball_proximity"] = RewardTermCfg(
-    func=mdp.kick_foot_ball_proximity, weight=2.0, params={"command_name": "motion", "std": 0.15, "window_s": 0.15})
+    func=mdp.kick_foot_ball_proximity, weight=6.0, params={"command_name": "motion", "std": 0.25, "window_s": 0.2})
+  cfg.rewards["cross_launch"] = RewardTermCfg(func=cross_launch, weight=4.0,
+                                              params={"command_name": "motion", "duration_s": 0.3})
   cfg.rewards["cross_delivery"] = RewardTermCfg(
     func=cross_delivery, weight=8.0,
-    params={"command_name": "motion", "std_d": 1.5, "std_t": 0.3, "duration_s": 0.3})
+    params={"command_name": "motion", "std_d": 3.0, "std_t": 0.4, "duration_s": 0.3})
   if fall_penalty > 0:
     cfg.rewards["fall"] = RewardTermCfg(func=is_terminated, weight=-fall_penalty)
   if relax_after_s is not None:
