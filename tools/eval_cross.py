@@ -31,6 +31,8 @@ def main():
   ap.add_argument("--out", type=Path, required=True)
   ap.add_argument("--num-envs", type=int, default=256)
   ap.add_argument("--seed", type=int, default=7)
+  ap.add_argument("--dump-states", action="store_true",
+                  help="also save every env's qpos over the motion + model.mjb (for the joint render)")
   a = ap.parse_args()
   a.out.mkdir(parents=True, exist_ok=True)
 
@@ -57,10 +59,14 @@ def main():
   arrive = torch.full((n,), float("nan"), device="cuda:0")
   kicked_any = torch.zeros(n, dtype=torch.bool, device="cuda:0")
   obs = venv.get_observations()
-  steps = int((cmd.t_contact + 0.5) / env.step_dt)
+  T_motion = int(cmd.motion.time_step_total)
+  steps = T_motion - 1 if a.dump_states else int((cmd.t_contact + 0.5) / env.step_dt)
+  qpos = [env.sim.data.qpos.detach().cpu().clone()] if a.dump_states else None
   for _ in range(steps):
     with torch.no_grad():
       obs, *_ = venv.step(policy(obs))
+    if qpos is not None:
+      qpos.append(env.sim.data.qpos.detach().cpu().clone())
     kicked_any |= cmd.kicked
     t = cmd.motion_time()
     now = ~rec & cmd.kicked & (t >= cmd.t_contact + 0.1)
@@ -84,7 +90,15 @@ def main():
   }
   np.savez(a.out / "crosses.npz", pos_rel=pos[rec].cpu().numpy(), vel=vel[rec].cpu().numpy(),
            miss=miss[rec].cpu().numpy(), arrive=arrive[rec].cpu().numpy(),
-           target_dir=cmd.target_dir.cpu().numpy(), t_after=0.1)
+           target_dir=cmd.target_dir.cpu().numpy(), t_after=0.1,
+           env_ids=torch.nonzero(rec).flatten().cpu().numpy())
+  if qpos is not None:
+    import mujoco
+
+    mujoco.mj_saveModel(env.sim.mj_model, str(a.out / "model.mjb"), None)
+    np.savez(a.out / "states_all.npz", qpos=torch.stack(qpos).numpy(), dt=env.step_dt,
+             env_origins=env.scene.env_origins.cpu().numpy(), t_strike=cmd.t_contact,
+             target_m=cmd.target_m.cpu().numpy(), ball_rest=cmd.ball_rest.cpu().numpy())
   (a.out / "metrics.json").write_text(json.dumps(res, indent=1))
   print(json.dumps(res, indent=1))
 

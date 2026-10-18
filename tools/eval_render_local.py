@@ -298,6 +298,12 @@ def main(
     for k in ("contact_point_m", "goal_center_m", "goal_dir"):
       if hasattr(command, k):
         extra[k] = torch.as_tensor(getattr(command, k)).detach().cpu().numpy()
+    if hasattr(command, "launch_pos"):  # ball launch state of the rendered env (joint cross + kick renders)
+      extra["t_contact"] = np.array(command.t_contact)
+      extra["launch_time"] = command.launch_time[render_env].detach().cpu().numpy()
+      extra["launch_pos"] = (command.launch_pos[render_env] - env.scene.env_origins[render_env]).detach().cpu().numpy()
+      extra["launch_vel"] = command.launch_vel[render_env].detach().cpu().numpy()
+      extra["cross_from_deg"] = np.array(command.cfg.cross_from_deg)
     np.savez(out / "states.npz", qpos=torch.stack(qpos).numpy(), dt=env.step_dt,
              env_origin=env.scene.env_origins[render_env].cpu().numpy(), **extra)
   (out / "metrics.json").write_text(json.dumps(metrics, indent=2))

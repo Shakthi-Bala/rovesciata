@@ -40,6 +40,11 @@ def args():
   ap.add_argument("--only", default=None, help="comma-separated shot names")
   ap.add_argument("--exposure", type=float, default=-0.6)
   ap.add_argument("--skip-existing", action="store_true", help="resume: keep already rendered frames")
+  ap.add_argument("--partner", type=Path, default=None,
+                  help="second rollout (exported crosser scene): Carvajal's cross into this kick")
+  ap.add_argument("--partner-xform", type=Path, default=None,
+                  help="json: R, t (partner -> this scene), k0 (scene frames before this rollout starts), "
+                       "partner_strike_frame")
   ap.add_argument("--cpu", action="store_true")
   return ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
@@ -359,16 +364,64 @@ def main():
     ob.name = g["name"]
     ob.rotation_mode = "QUATERNION"
     objs.append(ob)
-  # keyframes: sim frame f -> scene frame f + 1, linear (slow motion samples sub-frames)
+  # keyframes: sim frame f -> scene frame f + 1 + K0, linear (slow motion samples sub-frames).
+  # With a partner (Carvajal's cross) this rollout starts K0 frames into the scene.
   bpy.context.preferences.edit.keyframe_new_interpolation_type = "LINEAR"
+  X = json.loads(a.partner_xform.read_text()) if a.partner else None
+  K0 = int(X["k0"]) if X else 0
   for f in range(T):
     for j, ob in enumerate(objs):
       if ob is None or (meta["geoms"][j]["static"] and f > 0):
         continue
       ob.location = pos[f, j].tolist()
       ob.rotation_quaternion = quat[f, j].tolist()
-      ob.keyframe_insert("location", frame=f + 1)
-      ob.keyframe_insert("rotation_quaternion", frame=f + 1)
+      ob.keyframe_insert("location", frame=f + 1 + K0)
+      ob.keyframe_insert("rotation_quaternion", frame=f + 1 + K0)
+  if K0:  # kicker (and its ball) hidden until its motion starts; the goal is always there
+    for j, ob in enumerate(objs):
+      if ob is None or meta["geoms"][j]["static"]:
+        continue
+      for fr, hide in ((1, True), (K0, True), (K0 + 1, False)):
+        ob.hide_render = hide
+        ob.keyframe_insert("hide_render", frame=fr)
+  partner_pel = partner_ball = None
+  if a.partner:
+    from mathutils import Quaternion
+    pm = json.loads((a.partner / "scene.json").read_text())
+    PP = np.load(a.partner / "poses.npz")
+    Rm = np.array(X["R"])
+    qR = Matrix(Rm.tolist()).to_quaternion()
+    ppos = PP["pos"] @ Rm.T + np.array(X["t"])
+    pobjs = []
+    for j, g in enumerate(pm["geoms"]):
+      if g["kind"] == "mesh":
+        bpy.ops.wm.obj_import(filepath=str(a.partner / "meshes" / f"{g['mesh']}.obj"), forward_axis="Y", up_axis="Z")
+        ob = bpy.context.selected_objects[0]
+        ob.data.materials.clear()
+        ob.data.materials.append(mats.get(g["material"], mats["silver"]))
+        smooth(ob)
+      elif g["kind"] == "sphere":
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=g["size"][0], segments=48, ring_count=24)
+        ob = bpy.context.object
+        bpy.ops.object.shade_smooth()
+        ob.data.materials.append(mats["ball"])
+      else:
+        continue
+      ob.name = "carvajal_" + g["name"]
+      ob.rotation_mode = "QUATERNION"
+      for f in range(len(ppos)):
+        ob.location = ppos[f, j].tolist()
+        ob.rotation_quaternion = tuple(qR @ Quaternion(PP["quat"][f, j].tolist()))
+        ob.keyframe_insert("location", frame=f + 1)
+        ob.keyframe_insert("rotation_quaternion", frame=f + 1)
+      if g["kind"] == "sphere":  # hand the ball over to the kicker's simulation at K0
+        for fr, hide in ((1, False), (K0, False), (K0 + 1, True)):
+          ob.hide_render = hide
+          ob.keyframe_insert("hide_render", frame=fr)
+      pobjs.append(ob)
+    partner_pel = ppos[:, pm["pelvis_geom"]]
+    partner_ball = ppos[:, pm["ball_geom"]]
+    print(f"[blender] partner: {len(pobjs)} objects, {len(ppos)} frames, kicker starts at scene frame {K0 + 1}")
   for ob in objs:
     if ob is not None and ob.animation_data and ob.animation_data.action:
       for fc in getattr(ob.animation_data.action, "fcurves", []):
@@ -425,6 +478,8 @@ def main():
     run = pel_p[stance, :2] - pel_p[min(getup + 150, stance - 1), :2]
     run_dir = run / max(np.linalg.norm(run), 1e-6)
     perp = np.array([run_dir[1], -run_dir[0]])
+    if (pel_p[stance, :2] + 8.5 * perp)[0] > pel_p[stance, 0]:
+      perp = -perp  # keep the follow camera on the field side (it drifted into the goal net)
     end = pel_p[stance]
     print(f"[blender] celebration: get-up frame {getup}, stance from frame {stance}, run dir {np.round(run_dir, 2)}")
     shots += [
@@ -435,6 +490,33 @@ def main():
        lambda s: (*(end[:2] + 4.2 * run_dir), 1.25), lambda s: (end[0], end[1], end[2] + 0.35),
        lambda s: 35.0 + 25.0 * ramp(s, stance - 25, stance + 225), 2.0),
     ]
+  if a.partner:
+    # opening shot: behind Carvajal's shoulder, pans from him onto the ball flying into the box;
+    # times in kicker frames (negative = before Ronaldo's run-up), ends where "live" begins
+    ps = int(X["partner_strike_frame"])
+    cpel = np.array([S2P(p) for p in partner_pel])
+    cbal = np.array([S2P(p) for p in partner_ball])
+    to_k = sp[:2] - cpel[ps, :2]
+    to_k /= np.linalg.norm(to_k)
+    side = np.array([-to_k[1], to_k[0]])
+    if (cpel[ps, :2] + 4.0 * side)[1] > cpel[ps, 1] and abs(cpel[ps, 1]) > 30:
+      side = -side
+    cam_xy = cpel[ps, :2] - 5.5 * to_k + 3.0 * side
+    Tp = len(cpel)
+    ctr = np.zeros((Tp + K0 + 40, 3))
+    for g in range(len(ctr)):
+      body = cpel[min(g, Tp - 1)].copy()
+      body[2] = max(body[2] + 0.2, 0.8)
+      if g < K0:
+        bpos = cbal[min(g, Tp - 1)]
+      else:
+        bpos = ball_p[min(g - K0, T - 1)]
+      w = ramp(g, ps - 2, ps + 25)
+      ctr[g] = (1 - w) * body + w * bpos
+    ctr = damped(ctr, 6)
+    shots.insert(0, ("cross", max(0, ps - 110) - K0, 0, 1.0,
+                     lambda s: (*cam_xy, 1.8), lambda s: ctr[int(s) + K0],
+                     lambda s: 45.0 - 10.0 * ramp(s + K0, ps, K0), 3.5))
   if a.only:
     keep = set(a.only.split(","))
     shots = [x for x in shots if x[0] in keep]
@@ -451,7 +533,7 @@ def main():
     cuts.append({"shot": name, "first_frame": n + 1, "frames": len(times), "slowmo": slow})
     for s in times:
       fi = int(math.floor(s))
-      sc.frame_set(fi + 1, subframe=float(s - fi))
+      sc.frame_set(fi + 1 + K0, subframe=float(s - fi))
       loc = P2S(cpos(s))
       tgt = P2S(ctgt(s))
       look_at(cam, loc, tgt)
