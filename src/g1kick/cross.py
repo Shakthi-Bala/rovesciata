@@ -71,16 +71,30 @@ class CrossBallMotionCommand(KickBallMotionCommand):
     pass  # the ball rests on the grass; the robot launches it
 
   def _write_ball(self, env_ids: torch.Tensor) -> None:
+    """The ball is out of play (parked) except from `spawn_lead_s` before the strike until the
+    end of the strike window: resting on the grass during the jog-in, it was kicked away by
+    the approaching feet before the strike (cross2: 0 % strikes)."""
     origin = self._env.scene.env_origins[env_ids]
     pos = self.ball_rest[None] + origin
-    late = self.motion_time()[env_ids] > self.t_contact + self.cfg.contact_window_s
+    t = self.motion_time()[env_ids]
+    out = (t < self.t_contact - self.cfg.spawn_lead_s) | (t > self.t_contact + self.cfg.contact_window_s)
     park = origin + torch.tensor([30.0, 30.0, self.cfg.ball_radius], device=self.device)
-    pos = torch.where(late[:, None], park, pos)
+    pos = torch.where(out[:, None], park, pos)
     quat = torch.zeros(len(env_ids), 4, device=self.device)
     quat[:, 0] = 1.0
     state = torch.cat([pos, quat, torch.zeros(len(env_ids), 6, device=self.device)], dim=-1)
     self.ball.write_root_state_to_sim(state, env_ids=env_ids)
     self.kicked[env_ids] = False
+
+  def _update_command(self, env_ids: torch.Tensor | None = None):
+    super()._update_command(env_ids)
+    # place the ball at its rest spot when the motion reaches spawn time (once per pass)
+    t = self.motion_time()
+    t_spawn = self.t_contact - self.cfg.spawn_lead_s
+    now = (t >= t_spawn) & (t < t_spawn + self._env.step_dt)
+    ids = torch.nonzero(now).flatten()
+    if len(ids):
+      self._write_ball(ids)
 
   def predict_delivery(self) -> tuple[torch.Tensor, torch.Tensor]:
     """Closest approach of the ballistic ball path to the target: (distance [m], time [s])."""
@@ -105,6 +119,7 @@ class CrossBallMotionCommand(KickBallMotionCommand):
 @dataclass(kw_only=True)
 class CrossBallMotionCommandCfg(KickBallMotionCommandCfg):
   max_strike_height: float = 0.3
+  spawn_lead_s: float = 0.12  # ball appears at rest this long before the strike
   ball_ahead: float = 0.10  # ball centre ahead of the foot along the swing at the strike frame
   cross_dist_m: float = 11.0  # bicycle-kick training crosses: 8-12 m
   target_az_deg: float = 0.0
