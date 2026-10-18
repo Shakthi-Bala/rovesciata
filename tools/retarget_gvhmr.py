@@ -189,6 +189,40 @@ def footplant_root(model, qpos, contact_z=0.06, smooth=5):
   return out, info
 
 
+def apply_spine_bend(smplx_data, body_model, profile: str):
+  """Add forward trunk flexion (deg, piecewise-linear "frame:deg,frame:deg,...") split evenly over
+  the SMPL-X spine1/2/3 joints, then re-run the body model. Monocular reconstruction loses lean
+  toward/away from the camera (depth ambiguity): Carvajal crouched over the ball came out ~10 deg
+  from vertical. Legs and the root are untouched, so foot placement does not change."""
+  from scipy.spatial.transform import Rotation as Rot
+
+  keys = sorted((int(f), float(v)) for f, v in (kv.split(":") for kv in profile.split(",")))
+  pose = np.asarray(smplx_data["pose_body"], dtype=np.float64).copy()
+  T = len(pose)
+  deg = np.interp(np.arange(T), [k for k, _ in keys], [v for _, v in keys])
+  for j in (3, 6, 9):  # spine1, spine2, spine3 (SMPL-X body joint index; pose_body is joints 1..21)
+    sl = slice((j - 1) * 3, j * 3)
+    add = Rot.from_rotvec(np.stack([np.radians(deg / 3), np.zeros(T), np.zeros(T)], 1))  # about local x
+    pose[:, sl] = (Rot.from_rotvec(pose[:, sl]) * add).as_rotvec()
+  smplx_data["pose_body"] = pose.astype(np.float32)
+  out = body_model(
+    betas=torch.tensor(smplx_data["betas"]).float().view(1, -1),
+    global_orient=torch.tensor(smplx_data["root_orient"]).float(),
+    body_pose=torch.tensor(smplx_data["pose_body"]).float(),
+    transl=torch.tensor(smplx_data["trans"]).float(),
+    left_hand_pose=torch.zeros(T, 45).float(), right_hand_pose=torch.zeros(T, 45).float(),
+    jaw_pose=torch.zeros(T, 3).float(), leye_pose=torch.zeros(T, 3).float(), reye_pose=torch.zeros(T, 3).float(),
+    return_full_pose=True)
+  return smplx_data, out
+
+
+def trunk_lean_deg(smplx_output):
+  J = smplx_output.joints.detach().cpu().numpy()
+  v = J[:, 12] - J[:, 0]
+  v /= np.linalg.norm(v, axis=1, keepdims=True)
+  return np.degrees(np.arccos(np.clip(v[:, 1], -1, 1)))  # GVHMR global frame is y-up
+
+
 def remove_yaw_trend(qpos, frames=None):
   """Remove a linear trend from the root heading (world yaw), e.g. drift caused by running
   GVHMR with a static-camera assumption on a turning camera. Root velocities are rotated by
@@ -246,6 +280,8 @@ def main():
   ap.add_argument("--land-com-z", type=float, default=0.2, help="COM height when landing on the back")
   ap.add_argument("--footplant-root", action="store_true",
                   help="horizontal root from planted feet (runs filmed by a panning camera)")
+  ap.add_argument("--spine-bend", default=None,
+                  help='extra forward trunk flexion, "frame:deg,..." (fixes monocular lean loss)')
   ap.add_argument("--no-render", action="store_true")
   a = ap.parse_args()
 
@@ -254,6 +290,12 @@ def main():
   body_models = REPO / "third_party" / "GMR" / "assets" / "body_models"
   smplx_data, body_model, smplx_output, height = load_gvhmr_pred_file(a.gvhmr_pred, body_models)
   smplx_data["mocap_frame_rate"] = torch.tensor(a.fps)
+  if a.spine_bend:
+    before = trunk_lean_deg(smplx_output)
+    smplx_data, smplx_output = apply_spine_bend(smplx_data, body_model, a.spine_bend)
+    after = trunk_lean_deg(smplx_output)
+    print(f"[retarget] spine bend {a.spine_bend}: trunk lean {np.round(before[::3]).astype(int).tolist()} -> "
+          f"{np.round(after[::3]).astype(int).tolist()} deg")
   frames, fps = get_gvhmr_data_offline_fast(smplx_data, body_model, smplx_output, tgt_fps=a.fps)
   print(f"[retarget] {len(frames)} frames @ {fps} fps, human height est {height:.2f} m")
 
