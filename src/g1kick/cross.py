@@ -76,8 +76,9 @@ class CrossBallMotionCommand(KickBallMotionCommand):
     the approaching feet before the strike (cross2: 0 % strikes)."""
     origin = self._env.scene.env_origins[env_ids]
     pos = self.ball_rest[None] + origin
-    t = self.motion_time()[env_ids]
-    out = (t < self.t_contact - self.cfg.spawn_lead_s) | (t > self.t_contact + self.cfg.contact_window_s)
+    k = self.time_steps[env_ids]  # integer steps: float times skipped the 1-step spawn window (cross6)
+    win = int(round(self.cfg.contact_window_s / self._env.step_dt))
+    out = (k < self._spawn_step()) | (k > self.contact_step + win)
     park = origin + torch.tensor([30.0, 30.0, self.cfg.ball_radius], device=self.device)
     pos = torch.where(out[:, None], park, pos)
     quat = torch.zeros(len(env_ids), 4, device=self.device)
@@ -89,12 +90,12 @@ class CrossBallMotionCommand(KickBallMotionCommand):
   def _update_command(self, env_ids: torch.Tensor | None = None):
     super()._update_command(env_ids)
     # place the ball at its rest spot when the motion reaches spawn time (once per pass)
-    t = self.motion_time()
-    t_spawn = self.t_contact - self.cfg.spawn_lead_s
-    now = (t >= t_spawn) & (t < t_spawn + self._env.step_dt)
-    ids = torch.nonzero(now).flatten()
+    ids = torch.nonzero(self.time_steps == self._spawn_step()).flatten()
     if len(ids):
       self._write_ball(ids)
+
+  def _spawn_step(self) -> int:
+    return self.contact_step - int(round(self.cfg.spawn_lead_s / self._env.step_dt))
 
   def predict_delivery(self) -> tuple[torch.Tensor, torch.Tensor]:
     """Closest approach of the ballistic ball path to the target: (distance [m], time [s])."""
