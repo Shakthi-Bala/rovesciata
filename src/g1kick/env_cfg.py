@@ -177,6 +177,11 @@ def g1_kick_ball_env_cfg(play: bool = False, fall_penalty: float = 0.0,
     cfg.terminations["hip_guard"] = TerminationTermCfg(
       func=mdp.bad_joint_deviation,
       params={"command_name": "motion", "joint_names": GUARDED_JOINTS, "threshold": 1.0})
+  if adaptive_runup:
+    cfg.rewards["runup_follow"] = RewardTermCfg(func=mdp.runup_follow, weight=3.0,
+                                                params={"command_name": "motion", "std": 1.0})
+    if not play:
+      cfg.commands["motion"].runup_shift_scale = (0.3, 1.0)
   if relax_after_landing_s is not None:  # see mdp.relaxed_anchor_pos_z: get-up from own landing pose
     terms = cfg.terminations
     relax = {"command_name": "motion", "relax_from_s": relax_after_landing_s, "relax_scale": 3.0}

@@ -142,7 +142,9 @@ class KickBallMotionCommand(MotionCommand):
     self.launch_pos[ids] = pos[j] + self.contact_point_m[None] + origin
     self.launch_vel[ids] = vel[j]
     self.launch_time[ids] = self.t_contact - remaining[j]
-    self.shift_target[ids] = shift[j]
+    lo, hi = self.cfg.runup_shift_scale
+    scale = lo + (hi - lo) * torch.rand(len(ids), device=self.device)  # small corrections first
+    self.shift_target[ids] = shift[j] * scale[:, None]
     # the kicker reads the cross once it has been in the air `runup_react_s` (ball state = 0.1 s
     # after Carvajal's strike = launch_time) and bends its run-up onto the ball path by the strike
     self.shift_t0[ids] = (self.launch_time[ids] + self.cfg.runup_react_s - 0.1).clamp(min=0.0, max=self.t_contact - 0.3)
@@ -346,6 +348,7 @@ class KickBallMotionCommandCfg(MotionCommandCfg):
   adaptive_runup: bool = False  # instead: kicker starts at its spot and bends its run-up onto the path
   runup_react_s: float = 0.15  # cross flight time before the kicker reacts
   runup_max_shift: float = 2.5
+  runup_shift_scale: tuple[float, float] = (1.0, 1.0)  # training: random fraction of the needed shift
 
   def build(self, env: ManagerBasedRlEnv) -> KickBallMotionCommand:
     return KickBallMotionCommand(self, env)
@@ -369,6 +372,14 @@ def time_to_contact(env: ManagerBasedRlEnv, command_name: str) -> torch.Tensor:
 
 
 # ----------------------------------------------------------------------- rewards
+def runup_follow(env: ManagerBasedRlEnv, command_name: str, std: float) -> torch.Tensor:
+  """Wide-basin horizontal tracking of the (shifted) reference anchor. The stock global position
+  reward (std 0.3 m, w0.5) is ~0 at the 1-1.5 m run-up corrections, so ball20 ignored them."""
+  cmd: KickBallMotionCommand = env.command_manager.get_term(command_name)
+  e = (cmd.robot_anchor_pos_w[:, :2] - cmd.anchor_pos_w[:, :2]).norm(dim=-1)
+  return torch.exp(-((e / std) ** 2))
+
+
 def kick_foot_contact(env: ManagerBasedRlEnv, command_name: str) -> torch.Tensor:
   """1 while the kicking foot touches the ball inside the strike window."""
   cmd: KickBallMotionCommand = env.command_manager.get_term(command_name)
