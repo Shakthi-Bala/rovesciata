@@ -206,6 +206,11 @@ def g1_cross_ball_env_cfg(play: bool = False, fall_penalty: float = 200.0,
   cfg.rewards["cross_delivery"] = RewardTermCfg(
     func=cross_delivery, weight=12.0,
     params={"command_name": "motion", "std_d": 3.0, "std_t": 0.4, "duration_s": 0.3})
+  # precise delivery on top of the coarse basin: the kicker can only absorb small misses (cross5:
+  # median 0.77 m, which needed ~1.3 m run-up corrections - too much inside a 0.88 s run-up)
+  cfg.rewards["cross_delivery_precise"] = RewardTermCfg(
+    func=cross_delivery, weight=16.0,
+    params={"command_name": "motion", "std_d": 0.6, "std_t": 0.2, "duration_s": 0.3})
   if fall_penalty > 0:
     cfg.rewards["fall"] = RewardTermCfg(func=is_terminated, weight=-fall_penalty)
   if relax_after_s is not None:
