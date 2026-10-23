@@ -22,7 +22,17 @@ physics-based control policy with deep reinforcement learning, including the cro
 <p align="center">
   <img src="docs/media/stadium_replay.gif" alt="Path-traced slow-motion replay in a floodlit stadium: the G1 jumps and strikes the crossed ball overhead in front of a packed stand" width="100%">
 </p>
-<p align="center"><sub>The same policy, path-traced in Blender Cycles inside a procedural night-match stadium (~35k spectators, floodlit roofs, LED boards) and cut like a TV replay. Nothing is animated by hand: every robot pose and the ball come straight from the MuJoCo simulation of one real-speed kick. <b><a href="docs/media/stadium_broadcast.mp4">▶ Watch the full broadcast edit</a></b> (live wide shot + three slow-motion replays). Pipeline: <code>--dump-states</code> → <a href="tools/export_blender_scene.py"><code>export_blender_scene.py</code></a> → <a href="tools/blender_render.py"><code>blender_render.py</code></a> + <a href="tools/blender_stadium.py"><code>blender_stadium.py</code></a>.</sub></p>
+<p align="center"><sub>The same policy, path-traced in Blender Cycles inside a procedural night-match stadium (~35k spectators, floodlit roofs, LED boards) and cut like a TV replay. Nothing is animated by hand: every robot pose and the ball come straight from the MuJoCo simulation of one real-speed kick. <b><a href="docs/media/goal_and_celebration.mp4">▶ Watch the full 30 s edit</a></b> (Carvajal's cross, the live goal, three slow-motion replays, then the celebration). Pipeline: <code>--dump-states</code> → <a href="tools/export_blender_scene.py"><code>export_blender_scene.py</code></a> → <a href="tools/blender_render.py"><code>blender_render.py</code></a> + <a href="tools/blender_stadium.py"><code>blender_stadium.py</code></a>.</sub></p>
+
+<p align="center">
+  <img src="docs/media/cross_to_goal.gif" alt="Two G1 robots in one path-traced scene: one runs in and crosses the ball, the other meets it with a bicycle kick and scores" width="80%">
+</p>
+<p align="center"><sub>Two policies, one ball: a second G1 plays Carvajal (his dribble and cut-back cross reconstructed from the close-up replay) and its simulated cross flies into Ronaldo-bot's bicycle kick.</sub></p>
+
+<p align="center">
+  <img src="docs/media/stance.gif" alt="Path-traced close-up: after the celebration run the G1 stands still with both hands on its hips in front of the floodlit stands" width="80%">
+</p>
+<p align="center"><sub>After the goal: the robot gets up, jogs off with both arms spread wide and runs along the touchline pointing a finger to the sky, as Ronaldo did in Turin (reconstructed from the broadcast), then stops in his stance, hands on hips.</sub></p>
 
 ## Highlights
 
@@ -31,7 +41,8 @@ physics-based control policy with deep reinforcement learning, including the cro
 | **Real-speed bicycle kick** | **87.9%** of 10 s evaluation episodes completed (~8 consecutive kicks each) with the real 0.8 s airtime, vs **0%** when trained from scratch: an airtime curriculum made it learnable |
 | **Overhead strike on a crossed ball, at real speed** | **88.7%** of episodes strike a lofted cross inside a ±0.15 s window with the real 0.8 s jump; reward shaping took strikes from 19.5% to 90.6% |
 | **Goals in simulation** | Single real-speed kicks score **87.1%** of the time into a FIFA-size goal 11 m away, at **14.7 m/s** (from 0.8% and 1.7 m/s): on-target and power rewards on the predicted ball path, a realistic ball bounce, and a guard against a leg-twisting reward hack |
-| **Lands like a footballer** | The policy lands on its back and settles instead of crashing: **93.4%** of 10 s episodes (kick → land → lie, repeated) complete without a fall |
+| **Gets up and celebrates like Ronaldo** | One 18 s policy: kick → land → get up → Ronaldo's arms-wide jog and touchline run (extracted from the match footage) → standing still, hands on hips. **96.5%** of evaluation episodes complete without a fall, 79% goals |
+| **Carvajal's cross → Ronaldo's kick** | A second G1 learns Carvajal's dribble and cut-back cross from the replay: **100%** strikes at 10.2 m/s, median **0.52 m** from the strike point. Ronaldo-bot scores **86%** of those simulated crosses (95% strikes) |
 | **No mocap, one camera** | Monocular 3D reconstruction from a moving, zooming broadcast camera, fixed with physics: slow-motion detection, contact-pinned run-up, ballistic flight |
 | **Scale** | 4096 parallel MuJoCo-Warp environments on one GPU, ~127k sim steps/s; each policy trains in ~1–1.5 h |
 
@@ -98,6 +109,8 @@ flowchart LR
 | Shots: aim + power, bouncy ball | 0.8 s | previous | 69.1% | 15.0 cm | 78.9% | – |
 | Kick → land → lie, fall penalty | 0.8 s | previous | 92.6% | 29.3 cm | 96.9% | – |
 | **+ hip guard (no leg twist)** | **0.8 s** | previous | **93.4%** | 27.7 cm | **98.8%** | – |
+| Kick → land → get up (LAFAN1) | 0.8 s | previous | 91.8% | 10.5 cm | 93.0% | – |
+| **+ celebration run, hands on hips (18 s)** | **0.8 s** | previous | **96.5%** | **7.9 cm** | 91.0% | – |
 
 <sub>256 evaluation episodes of 10 s each (~8 kick cycles; ~4 for the kick → land → lie motion). Success = no early termination.
 ¹ Root-relative mean per-body position error. Ball strikes = episodes with a kicking-foot/ball
@@ -161,6 +174,26 @@ the simulated ball crosses the line between the posts and under the bar.
   from the close-up angle (real time, 25 fps), joined at the best-matching pose with a 0.2 s blend
   and a Procrustes yaw alignment, then re-grounded with the robot's own collision geometry. Warm-started
   kick policies ignored the landing until falling cost them (a −200 termination penalty).
+- **Getting back up.** Ronaldo springs up with one hand in under a second; tracking that from
+  the landing gave 0% success in two attempts. The get-up is a supine roll-and-stand from LAFAN1
+  (motion capture, already retargeted to the G1) stitched after the landing, and the tracking
+  terminations are loosened at touchdown (×3, tightening back by the end) so the policy practises
+  standing up from its *own* landing pose: 0% → 91.8%.
+- **A celebration filmed by panning cameras.** The broadcast cameras follow Ronaldo, so in the
+  reconstruction he runs on the spot. The root is rebuilt from planted feet (a stance foot does not
+  slide), giving a 2.3 m/s jog, then the clips are chained with eased starts and blended joins
+  ([`tools/stitch_celebration.py`](tools/stitch_celebration.py)).
+- **Nowhere to stop.** The run ended mid-stride, and a body cannot freeze mid-stride: the robot fell
+  at the very end. The run now slows down and blends into Ronaldo's stance, hands on hips, solved
+  with arm IK ([`tools/make_hands_on_hips.py`](tools/make_hands_on_hips.py)) and held for 3 s.
+- **Carvajal's cross from a 0.6 s clip.** The replay starts mid-dribble at 3 m/s, so the crosser's
+  reference is stand → jog in → his dribble and cross → stop, with ground speed blended across joins.
+  The ball only appears 0.1 s before the strike (resting on the strike spot, the jogging feet knocked
+  it away), and power + delivery rewards turned taps (3.9 m/s) into crosses (10 m/s). A single
+  camera seen from behind also mirrored his swing: the real cut-back goes across his body to his
+  left, so the delivery target sits 80° left of the reconstructed swing. Crosses are handed to the
+  kicker as recorded ball states, rotated and timed onto its strike point; the two rollouts share
+  one scene in the render ([`tools/eval_cross.py`](tools/eval_cross.py), `blender_render.py --partner`).
 - **Warm-starting with new inputs.** Ball observations are appended to the policy input; the
   first layer, normaliser and Adam moments are widened with zeros ([`tools/expand_checkpoint.py`](tools/expand_checkpoint.py)),
   so the kick policy keeps its behaviour while learning to use the ball.
@@ -230,7 +263,10 @@ Written for a SLURM cluster (WPI Turing): MuJoCo renders with OSMesa
 - [x] Goal frame + simulated goals metric; aimed shots: 0.8% → 41.8% goals
 - [x] Harder shots (14.7 m/s) at a physical goal frame: 87.1% goals
 - [x] Landing from the close-up angle: kick → land → lie (93.4%)
-- [ ] Getting back up after the landing (in progress)
+- [x] Getting back up after the landing (91.8%)
+- [x] Ronaldo's celebration from the footage, ending in his hands-on-hips stance (96.5%)
+- [x] Carvajal's cross by a second G1, linked to the bicycle kick: 86% goals
+- [ ] Ronaldo adjusting his run-up live to each cross (instead of starting on its path)
 - [ ] Goalkeeper
 - [ ] The full move: Ronaldo → Vázquez → Carvajal's cross → bicycle kick → Juventus fans applauding
 
