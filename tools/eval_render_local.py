@@ -85,9 +85,9 @@ def _use_recorded_crosses(command, env, path: str, position: bool = True) -> Non
     command.launch_time[env_ids] = command.t_contact - remaining[j]
 
   command._sample_cross = sample
-  ids = torch.arange(env.num_envs, device=dev)
-  sample(ids)
-  command._write_ball(ids)
+  # Re-run the full reset with the recorded crosses in place: patching only the ball after the
+  # initial reset scored 40 % vs 79 % for the same crosses sampled inside the reset.
+  env.reset()
 
 
 def main(
