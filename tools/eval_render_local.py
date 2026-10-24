@@ -109,6 +109,7 @@ def main(
   render_env: int = 0,
   extra_envs: int | None = None,
   goal_cam: bool = False,
+  no_ghost: bool = False,
   dump_states: bool = False,
   no_video: bool = False,
   cross_file: str | None = None,
@@ -142,6 +143,7 @@ def main(
     render_env: Env index that is rendered (and whose episode defines the video length).
     extra_envs: Neighbouring envs drawn around render_env (0 = clean single robot).
     goal_cam: Ball task: fixed side-on camera centred between the strike point and the goal.
+    no_ghost: Hide the translucent reference robot.
   """
   configure_torch_backends()
   out = Path(output_dir)
@@ -168,7 +170,7 @@ def main(
     n_frames = np.load(motion_cmd.motion_file)["joint_pos"].shape[0]
     motion_cmd.hold_at_end = True
     env_cfg.episode_length_s = n_frames * env_cfg.decimation * env_cfg.sim.mujoco.timestep + flight_time_s
-  if goal_cam:  # the reference ghost would also draw a translucent copy of the goal entity
+  if goal_cam or no_ghost:  # (goal_cam: the ghost would also draw a translucent copy of the goal entity)
     motion_cmd.debug_vis = False
   if seed is not None:
     env_cfg.seed = seed

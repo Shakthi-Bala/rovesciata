@@ -34,6 +34,11 @@ physics-based control policy with deep reinforcement learning, including the cro
 </p>
 <p align="center"><sub>After the goal: the robot gets up, jogs off with both arms spread wide and runs along the touchline pointing a finger to the sky, as Ronaldo did in Turin (reconstructed from the broadcast), then stops in his stance, hands on hips.</sub></p>
 
+<p align="center">
+  <img src="docs/media/zidane_reaction.gif" alt="Left: Zidane on the touchline puts a hand on his head, then applauds. Right: the G1 policy doing the same in physics simulation, in sync" width="80%">
+</p>
+<p align="center"><sub>And on the touchline: Zidane, hand on his head in disbelief, then applauding. Reconstructed from two waist-up TV close-ups (left) and tracked by a G1 policy in physics (right), in sync.</sub></p>
+
 ## Highlights
 
 | | |
@@ -43,6 +48,7 @@ physics-based control policy with deep reinforcement learning, including the cro
 | **Goals in simulation** | Single real-speed kicks score **87.1%** of the time into a FIFA-size goal 11 m away, at **14.7 m/s** (from 0.8% and 1.7 m/s): on-target and power rewards on the predicted ball path, a realistic ball bounce, and a guard against a leg-twisting reward hack |
 | **Gets up and celebrates like Ronaldo** | One 18 s policy: kick → land → get up → Ronaldo's arms-wide jog and touchline run (extracted from the match footage) → standing still, hands on hips. **96.5%** of evaluation episodes complete without a fall, 79% goals |
 | **Carvajal's cross → Ronaldo's kick** | A second G1 learns Carvajal's dribble and cut-back cross from the replay: **100%** strikes at 10.2 m/s, median **0.52 m** from the strike point. Ronaldo-bot scores **86%** of those simulated crosses (95% strikes) |
+| **Zidane's reaction on the touchline** | Real Madrid's coach, hand on his head in disbelief, then applauding, reconstructed from waist-up TV close-ups with contact-aware arm IK: **100%** of episodes without a fall, **3.5 cm** body error |
 | **No mocap, one camera** | Monocular 3D reconstruction from a moving, zooming broadcast camera, fixed with physics: slow-motion detection, contact-pinned run-up, ballistic flight |
 | **Scale** | 4096 parallel MuJoCo-Warp environments on one GPU, ~127k sim steps/s; each policy trains in ~1–1.5 h |
 
@@ -111,6 +117,8 @@ flowchart LR
 | **+ hip guard (no leg twist)** | **0.8 s** | previous | **93.4%** | 27.7 cm | **98.8%** | – |
 | Kick → land → get up (LAFAN1) | 0.8 s | previous | 91.8% | 10.5 cm | 93.0% | – |
 | **+ celebration run, hands on hips (18 s)** | **0.8 s** | previous | **96.5%** | **7.9 cm** | 91.0% | – |
+| Zidane's reaction (hand on head → applause, 7.9 s) | – | scratch | 94.5% | 5.0 cm | – | – |
+| **+ relaxed standing pose** | – | previous | **100%** | **3.5 cm** | – | – |
 
 <sub>256 evaluation episodes of 10 s each (~8 kick cycles; ~4 for the kick → land → lie motion). Success = no early termination.
 ¹ Root-relative mean per-body position error. Ball strikes = episodes with a kicking-foot/ball
@@ -194,6 +202,13 @@ the simulated ball crosses the line between the posts and under the bar.
   left, so the delivery target sits 80° left of the reconstructed swing. Crosses are handed to the
   kicker as recorded ball states, rotated and timed onto its strike point; the two rollouts share
   one scene in the render ([`tools/eval_cross.py`](tools/eval_cross.py), `blender_render.py --partner`).
+- **Zidane from the waist up.** The touchline shots are close-ups: GVHMR invents legs it can't see
+  (the root floated to 1.3 m), the G1's arms are shorter than a human's, and the contacts are
+  under-reconstructed (a hand *on* his head stayed 0.19 m away; the claps never closed). The legs and
+  pelvis come from a standing frame instead, and arm IK ([`tools/upper_body_ik.py`](tools/upper_body_ik.py))
+  places each palm relative to the shoulder in the torso frame, scaled to the G1's arm length;
+  contacts are detected relative to each clip's closest approach and pinned onto the G1's head and
+  the other palm. The two gestures are chained with a relaxed stand before and after.
 - **Warm-starting with new inputs.** Ball observations are appended to the policy input; the
   first layer, normaliser and Adam moments are widened with zeros ([`tools/expand_checkpoint.py`](tools/expand_checkpoint.py)),
   so the kick policy keeps its behaviour while learning to use the ball.
@@ -214,6 +229,9 @@ tools/
   stitch_landing.py    join the close-up landing onto the side-view kick (pose-matched, blended)
   reground_mjlab.py    re-pin the landing to the floor with the mjlab G1 collision model
   make_land_and_lie.py kick -> land -> settle -> lie reference
+  stitch_celebration.py chain clips (eased starts, blended joins, root from planted feet)
+  upper_body_ik.py     waist-up gestures -> G1 arms with contact-aware IK (Zidane)
+  eval_cross.py        evaluate the crosser and record its crosses for the kicker
   csv_to_npz_local.py  mjlab motion conversion, local (no WandB)
   expand_checkpoint.py widen a policy's inputs for new observations
   eval_render_local.py headless evaluation metrics + video
@@ -222,7 +240,7 @@ tools/
   blender_render.py    Cycles broadcast edit of a rollout (live shot + slow-motion replays, haze, bloom)
   make_readme_*.py     the figures and GIFs on this page
 slurm/                 cluster jobs: stage1_gvhmr.sbatch (video -> robot motion), stage0_track.sbatch (train/eval),
-                       blender_render.sbatch (Cycles render on a GPU node)
+                       eval_render.sbatch (re-render a checkpoint), blender_render.sbatch (Cycles render on a GPU node)
 setup/                 pinned third-party installs, body-model linking
 data/retarget/         the retargeted kick (Unitree CSV: xyz, quat xyzw, 29 joints) + stats
 ```
@@ -266,6 +284,7 @@ Written for a SLURM cluster (WPI Turing): MuJoCo renders with OSMesa
 - [x] Getting back up after the landing (91.8%)
 - [x] Ronaldo's celebration from the footage, ending in his hands-on-hips stance (96.5%)
 - [x] Carvajal's cross by a second G1, linked to the bicycle kick: 86% goals
+- [x] Zidane's reaction on the touchline: hand on head, then applause (100%)
 - [ ] Ronaldo adjusting his run-up live to each cross (instead of starting on its path)
 - [ ] Goalkeeper
 - [ ] The full move: Ronaldo → Vázquez → Carvajal's cross → bicycle kick → Juventus fans applauding
@@ -278,5 +297,6 @@ Built on [GVHMR](https://github.com/zju3dv/GVHMR) (Shen et al., SIGGRAPH Asia 20
 [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp) and
 [rsl_rl](https://github.com/leggedrobotics/rsl_rl). SMPL-X body models are used under their
 licence and are not redistributed. Broadcast frames in `docs/media/hero.gif` are from UEFA's
-public "overhead kick from all angles" video, shown in reduced form for research commentary;
-the source video is not redistributed.
+public "overhead kick from all angles" video, and those in `docs/media/zidane_reaction.gif` from
+public TV clips of the match, shown in reduced form for research commentary; the source videos
+are not redistributed.
