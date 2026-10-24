@@ -69,6 +69,15 @@ class _LaunchedBall:
     self.launch_pos[env_ids] = launch
     self.launch_vel[env_ids] = (target - launch - 0.5 * self.g * T[:, None] ** 2) / T[:, None]
     self.launch_time[env_ids] = self.t_contact - T
+    if self._recorded is not None:  # balls recorded from the previous robot (cfg.cross_file)
+      pos, vel, remaining, _ = self._recorded
+      use = torch.rand(m, device=self.device) < c.cross_file_prob
+      if use.any():
+        ids = env_ids[use]
+        j = torch.randint(0, len(pos), (len(ids),), device=self.device)
+        self.launch_pos[ids] = pos[j] + self.contact_point_m[None] + self._env.scene.env_origins[ids]
+        self.launch_vel[ids] = vel[j]
+        self.launch_time[ids] = self.t_contact - remaining[j]
 
   def _write_ball(self, env_ids: torch.Tensor) -> None:
     t = self.motion_time()[env_ids]
@@ -99,6 +108,8 @@ class FirstTimeShotCommand(_LaunchedBall, CrossBallMotionCommand):
   def __init__(self, cfg: FirstTimeShotCommandCfg, env: ManagerBasedRlEnv):
     super().__init__(cfg, env)
     self.fwd = _heading(self, self.contact_step)  # the pass comes from the front-left at the strike
+    if cfg.cross_file:  # recorded passes are rotated into this heading: reload with it
+      self._recorded = self._load_recorded_crosses(cfg.cross_file, cfg.cross_reposition)
 
 
 @dataclass(kw_only=True)
@@ -137,6 +148,8 @@ class KeeperSaveCommand(_LaunchedBall, KickBallMotionCommand):
     self.contact_point_m = p[self.kick_body_idx].clone()
     face = int(round(cfg.face_time_s / dt))
     self.fwd = _heading(self, face)  # toward the shooter, before the dive
+    if cfg.cross_file:  # recorded shots are rotated into this heading: reload with it
+      self._recorded = self._load_recorded_crosses(cfg.cross_file, cfg.cross_reposition)
     self.goal_dir = -self.fwd
     self.goal_lat = torch.stack([-self.goal_dir[1], self.goal_dir[0], torch.zeros_like(self.goal_dir[0])])
     base = self.motion._body_pos_w[face, self.robot.body_names.index(cfg.anchor_body_name)].clone()
@@ -240,8 +253,10 @@ def _relax(cfg, relax_from_s: float, scale: float):
 
 
 def g1_first_time_shot_env_cfg(play: bool = False, fall_penalty: float = 200.0, relax_after_s: float | None = None,
+                               strike: tuple[float, float, float, float] = (5.0, 6.0, 0.25, 0.2),
                                **cmd_kw) -> ManagerBasedRlEnvCfg:
-  """Vázquez. cmd_kw override FirstTimeShotCommandCfg fields (incoming pass / shot target)."""
+  """Vázquez. strike: (contact weight, proximity weight, proximity std, proximity window).
+  cmd_kw override FirstTimeShotCommandCfg fields (incoming pass / shot target / recorded passes)."""
   from mjlab.envs.mdp.rewards import is_terminated
   from mjlab.tasks.tracking.config.g1.env_cfgs import unitree_g1_flat_tracking_env_cfg
 
@@ -251,9 +266,10 @@ def g1_first_time_shot_env_cfg(play: bool = False, fall_penalty: float = 200.0, 
   fields = {k: getattr(old, k) for k in old.__dataclass_fields__}
   cfg.commands["motion"] = FirstTimeShotCommandCfg(**fields, contact_window_s=0.1, **cmd_kw)
   R = cfg.rewards
-  R["kick_foot_contact"] = RewardTermCfg(func=mdp.kick_foot_contact, weight=5.0, params={"command_name": "motion"})
+  R["kick_foot_contact"] = RewardTermCfg(func=mdp.kick_foot_contact, weight=strike[0], params={"command_name": "motion"})
   R["kick_foot_ball_proximity"] = RewardTermCfg(
-    func=mdp.kick_foot_ball_proximity, weight=6.0, params={"command_name": "motion", "std": 0.25, "window_s": 0.2})
+    func=mdp.kick_foot_ball_proximity, weight=strike[1],
+    params={"command_name": "motion", "std": strike[2], "window_s": strike[3]})
   R["cross_launch"] = RewardTermCfg(func=cross_launch, weight=12.0, params={"command_name": "motion", "duration_s": 0.3})
   R["cross_delivery"] = RewardTermCfg(
     func=cross_delivery, weight=12.0, params={"command_name": "motion", "std_d": 3.0, "std_t": 0.4, "duration_s": 0.3})

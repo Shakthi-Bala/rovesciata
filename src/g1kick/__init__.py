@@ -135,6 +135,19 @@ register_mjlab_task(
   runner_cls=MotionTrackingOnPolicyRunner,
 )
 
+# shot1 plateaued at ~20 % strikes on scripted lobs: train on Ronaldo's recorded passes (80 %), with
+# stronger/wider strike shaping
+SHOT_PASSES_TASK_ID = "G1-Shot-FirstTime-Passes-Flat"
+_PASSES = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "data/crosses/ronaldo_pass1.npz")
+_SHOT2 = dict(relax_after_s=2.6, strike=(8.0, 10.0, 0.3, 0.25), cross_file=_PASSES, cross_file_prob=0.8)
+register_mjlab_task(
+  task_id=SHOT_PASSES_TASK_ID,
+  env_cfg=g1_first_time_shot_env_cfg(**_SHOT2),
+  play_env_cfg=g1_first_time_shot_env_cfg(play=True, **_SHOT2),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
+
 # Buffon: dive and push the shot away (save/face times from his reference, set at registration)
 KEEPER_TASK_ID = "G1-Keeper-Save-Flat"
 # buffon_save_30fps: set 2.3 s, take-off 2.6 s, hands meet the ball 2.9 s, lands 3.2 s
