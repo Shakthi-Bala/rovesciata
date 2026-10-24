@@ -273,6 +273,10 @@ def g1_keeper_save_env_cfg(play: bool = False, dive_from_s: float = 1.2, **cmd_k
 
   cfg = unitree_g1_flat_tracking_env_cfg(play=play)
   _ball_env(cfg, "ball_save_hand", ARM_BODIES)
+  # a dive and a lying keeper touch the ground with many links at once: keeper1 crashed on
+  # "nefc overflow - please increase njmax to 332" (tracking default 250) -> NaN observations
+  cfg.sim.nconmax = 90
+  cfg.sim.njmax = 600
   old = cfg.commands["motion"]
   fields = {k: getattr(old, k) for k in old.__dataclass_fields__}
   cfg.commands["motion"] = KeeperSaveCommandCfg(**fields, **cmd_kw)
