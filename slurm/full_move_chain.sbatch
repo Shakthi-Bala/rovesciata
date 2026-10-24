@@ -24,7 +24,7 @@ $MJPY tools/eval_cross.py --task G1-Pass-Ball-Flat --checkpoint-file "${CKPT_PAS
 $MJPY tools/eval_cross.py --task G1-Shot-FirstTime-Flat --checkpoint-file "${CKPT_SHOT:?}" \
   --motion-file data/motions/vazquez_shot.npz --num-envs "$N" --seed 11 --dump-states \
   --cross-file "$OUT/pass/crosses.npz" --out "$OUT/shot"
-KEEP=(--task G1-Keeper-Save-Flat --checkpoint-file "${CKPT_KEEPER:?}" --motion-file data/motions/buffon_save.npz
+KEEP=(--task "${KEEPER_TASK:-G1-Keeper-Save-Loose-Fall-Flat}" --checkpoint-file "${CKPT_KEEPER:?}" --motion-file data/motions/buffon_save.npz
       --cross-file "$OUT/shot/crosses.npz" --single-kick --flight-time-s 1.5 --seed 11)
 $MJPY tools/eval_render_local.py "${KEEP[@]}" --num-envs "$N" --no-video --output-dir "$OUT/keeper"
 
