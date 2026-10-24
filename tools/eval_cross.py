@@ -32,6 +32,9 @@ def main():
   ap.add_argument("--num-envs", type=int, default=256)
   ap.add_argument("--seed", type=int, default=7)
   ap.add_argument("--task", default=TASK)
+  ap.add_argument("--cross-file", default=None,
+                  help="incoming-ball tasks (G1-Shot-FirstTime-Flat): replay balls recorded from the previous "
+                       "robot (its crosses.npz) instead of scripted ones; env i gets ball i mod N")
   ap.add_argument("--dump-states", action="store_true",
                   help="also save every env's qpos over the motion + model.mjb (for the joint render)")
   a = ap.parse_args()
@@ -51,6 +54,10 @@ def main():
   runner.load(a.checkpoint_file, load_cfg={"actor": True}, strict=True, map_location="cuda:0")
   policy = runner.get_inference_policy(device="cuda:0")
   cmd = env.command_manager.get_term("motion")
+  if a.cross_file:
+    from eval_render_local import _use_recorded_crosses
+
+    _use_recorded_crosses(cmd, env, a.cross_file)
 
   n = a.num_envs
   rec = torch.zeros(n, dtype=torch.bool, device="cuda:0")
@@ -99,7 +106,10 @@ def main():
     mujoco.mj_saveModel(env.sim.mj_model, str(a.out / "model.mjb"), None)
     np.savez(a.out / "states_all.npz", qpos=torch.stack(qpos).numpy(), dt=env.step_dt,
              env_origins=env.scene.env_origins.cpu().numpy(), t_strike=cmd.t_contact,
-             target_m=cmd.target_m.cpu().numpy(), ball_rest=cmd.ball_rest.cpu().numpy())
+             target_m=cmd.target_m.cpu().numpy(), ball_rest=cmd.ball_rest.cpu().numpy(),
+             # incoming ball (all envs; meaningful for incoming-ball tasks): handoff_xform.py
+             launch_pos=(cmd.launch_pos - env.scene.env_origins).cpu().numpy(),
+             launch_vel=cmd.launch_vel.cpu().numpy(), launch_time=cmd.launch_time.cpu().numpy())
   (a.out / "metrics.json").write_text(json.dumps(res, indent=1))
   print(json.dumps(res, indent=1))
 
