@@ -220,6 +220,7 @@ def main(
   goal_speed_max = torch.zeros(num_envs, device=device)
   goals = torch.zeros(num_envs, dtype=torch.bool, device=device)
   on_target = torch.zeros(num_envs, dtype=torch.bool, device=device)
+  conceded = torch.zeros(num_envs, dtype=torch.bool, device=device)  # keeper task
 
   obs = vec_env.get_observations()
   while not done_envs.all():
@@ -259,6 +260,8 @@ def main(
       if hasattr(command, "scored"):
         goals |= command.scored & ~done_envs
         on_target |= (command.metrics["shot_on_target"] > 0) & ~done_envs
+      if hasattr(command, "conceded"):
+        conceded |= command.conceded & ~done_envs
     terminated = env.termination_manager.terminated
     truncated = env.termination_manager.time_outs
     newly_done = dones.bool() & ~done_envs
@@ -285,6 +288,11 @@ def main(
       metrics["goal_rate_given_strike"] = (goals & kick_any).float().sum().item() / max(kick_any.sum().item(), 1)
       metrics["render_env_goal"] = bool(goals[render_env])
       metrics["scoring_envs"] = torch.nonzero(goals).flatten().tolist()[:50]
+  if hasattr(command, "conceded"):  # keeper: touched the shot and it stayed out of the net
+    saved = kick_any & ~conceded
+    metrics["save_rate"] = saved.float().mean().item()
+    metrics["conceded_rate"] = conceded.float().mean().item()
+    metrics["saved_envs"] = torch.nonzero(saved & success).flatten().tolist()[:50]
   metrics["env0_success"] = bool(success[0])
   metrics["env0_frames"] = len(frames)
 

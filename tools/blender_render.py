@@ -562,6 +562,41 @@ def main():
     shots.insert(0, ("cross", max(c0, ps - 110) - K0, 0, 1.0,
                      lambda s: (*cam_xy, 1.8), lambda s: ctr[int(s) + K0],
                      lambda s: 45.0 - 10.0 * ramp(s + K0, ps, K0), 3.5))
+  def owner_ball(g):
+    """Ball in the pitch frame at scene frame g + 1 from the actor that owns it then (None: kicker)."""
+    for spec, pel_a, ball_a in tracks.values():
+      b = spec.get("ball")
+      if b and b[0] <= g + 1 <= b[1]:
+        k = int(np.clip(g - int(spec.get("start", 0)), 0, len(ball_a) - 1))
+        return S2P(ball_a[k])
+    return ball_p[int(np.clip(g - K0, 0, T - 1))]
+
+  if "keeper" in tracks and "passer" in tracks:
+    # the build-up (Ronaldo's cut-back -> Vazquez's shot -> Buffon's save), times in scene frames - 1
+    pss, kps = tracks["passer"][0], tracks["keeper"][0]
+    b0 = int(pss.get("start", 0)) + int(pss["strike_frame"]) - 60
+    save = int(kps.get("start", 0)) + int(kps["save_frame"])
+    b1 = save + 70
+    bt = damped(np.array([owner_ball(g) for g in range(b1 + 1)]), 10)
+    bt[:, 2] = np.clip(bt[:, 2], 0.6, None)
+    sh = tracks["shooter"][0]
+    s_strike = int(sh.get("start", 0)) + int(sh["strike_frame"])
+    rt = damped(np.array([0.5 * owner_ball(g) + 0.5 * S2P(tracks["keeper"][1][int(np.clip(g - int(kps.get("start", 0)), 0, len(tracks["keeper"][1]) - 1))])
+                          for g in range(b1 + 1)]), 6)
+    shots[0:0] = [
+      ("buildup", b0 - K0, b1 - K0, 1.0,
+       lambda s: (-46.0, -58.0, 21.0), lambda s: bt[int(s) + K0], lambda s: 62.0, 11.0),
+      ("buildup_replay", s_strike - 35 - K0, save + 45 - K0, 1.5,
+       lambda s: (7.5, 0.0, 3.6), lambda s: rt[int(s) + K0], lambda s: 38.0, 5.6),
+    ]
+  if "zidane" in tracks:
+    zs, zp = tracks["zidane"][0], tracks["zidane"][1]
+    z0 = int(zs.get("start", 0))
+    zpos = S2P(zp[0])
+    toward = np.array([0.0, 1.0 if zpos[1] < 0 else -1.0])  # from the touchline into the pitch
+    shots.append(("zidane", z0 + 20 - K0, min(z0 + len(zp) - 30, z0 + 380) - K0, 1.0,
+                  lambda s: (zpos[0] + 1.5, zpos[1] + 9.0 * toward[1], 1.55),
+                  lambda s: (zpos[0], zpos[1], 1.05), lambda s: 70.0, 2.8))
   if a.ovation is not None:
     # the Juventus fans stand and applaud: telephoto from the pitch onto the main stand
     g0 = goal_f + int(a.ovation * FPS) + 25
