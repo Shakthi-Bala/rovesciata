@@ -47,6 +47,8 @@ def args():
                        "partner_strike_frame")
   ap.add_argument("--actors", type=Path, default=None,
                   help="json {kicker_k0, actors: [...]}: more robots in the kicker's frame (see add_actor)")
+  ap.add_argument("--ovation", type=float, default=None,
+                  help="seconds after the ball crosses the line when the crowd stands and applauds")
   ap.add_argument("--cpu", action="store_true")
   return ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
@@ -465,6 +467,8 @@ def main():
         for k in fc.keyframe_points:
           k.interpolation = "LINEAR"
 
+  if a.ovation is not None:  # replays rewind to before the goal, so the crowd is seated in them
+    blender_stadium.applause(goal_f + 1 + K0 + int(a.ovation * FPS), FPS)
   cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
   sc.collection.objects.link(cam)
   sc.camera = cam
@@ -558,6 +562,12 @@ def main():
     shots.insert(0, ("cross", max(c0, ps - 110) - K0, 0, 1.0,
                      lambda s: (*cam_xy, 1.8), lambda s: ctr[int(s) + K0],
                      lambda s: 45.0 - 10.0 * ramp(s + K0, ps, K0), 3.5))
+  if a.ovation is not None:
+    # the Juventus fans stand and applaud: telephoto from the pitch onto the main stand
+    g0 = goal_f + int(a.ovation * FPS) + 25
+    shots.append(("ovation", g0, min(T - 1, g0 + 175), 1.0,
+                  lambda s: (-38.0, -24.0, 1.4), lambda s: (-46.0 + 0.004 * (s - g0), -52.0, 7.5),
+                  lambda s: 85.0, 5.6))
   if a.only:
     keep = set(a.only.split(","))
     shots = [x for x in shots if x[0] in keep]

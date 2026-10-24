@@ -11,6 +11,8 @@ returned root to an empty that maps this frame onto the simulation's coordinates
            ribbon between the tiers, cantilever roofs with a row of floodlights on the front
            edge, closed corners with a big screen
   boards:  LED perimeter boards with text
+  ovation: applause(frame) - from that frame the seated/standing spectators stand and clap
+           (three groups out of phase); the arms-up ones keep cheering
   light:   area lights along every roof edge aimed at the pitch, weak overhead fill
 """
 
@@ -24,6 +26,7 @@ from mathutils import Vector
 
 L, W = 105.0, 68.0  # pitch length / width
 HL, HW = L / 2, W / 2
+CROWD = []  # (host, seat points, stand root, person mesh) of seated/standing spectators, for applause()
 
 
 # ------------------------------------------------------------------------------------- helpers
@@ -264,6 +267,73 @@ def person_meshes():
           "cheer": build("p_cheer", (0.85, 1.4), True)}
 
 
+def clap_mesh(src):
+  """Standing spectator clapping: forearms raised in front of the chest; shape key "apart" opens the
+  hands (basis = hands together). Built from the standing mesh: its two arm boxes (verts 8-23) are
+  replaced by forearms pointing forward."""
+  me = src.copy()
+  me.name = "p_clap"
+  z1 = 1.4
+  arm = {0: -1.0, 1: 1.0}  # box index -> side
+
+  # build() makes torso, left arm, right arm, thighs as boxes in that order (8 verts each)
+  base = [v.co.copy() for v in me.vertices]
+  for b, side in arm.items():
+    ids = list(range(8 + 8 * b, 16 + 8 * b))
+    c = sum((base[i] for i in ids), Vector()) / 8
+    for i in ids:
+      d = base[i] - c
+      # forearm: long along y (forward), hands near the centre line
+      me.vertices[i].co = Vector((side * 0.06 + (0.045 if d.x > 0 else -0.045), -0.12 + (0.15 if d.y > 0 else -0.15),
+                                  z1 - 0.18 + (0.045 if d.z > 0 else -0.045)))
+  ob_tmp = bpy.data.objects.new("clap_tmp", me)
+  ob_tmp.shape_key_add(name="Basis")
+  sk = ob_tmp.shape_key_add(name="apart")
+  for b, side in arm.items():
+    for i in range(8 + 8 * b, 16 + 8 * b):
+      sk.data[i].co.x += side * 0.13
+  bpy.data.objects.remove(ob_tmp)
+  return me
+
+
+def applause(frame: int, fps: float, duration_s: float = 40.0, rate_hz: float = 2.3, seed: int = 7):
+  """From scene `frame` on, every seated/standing spectator stands and claps: their instancers are
+  hidden and replaced by three clapping groups (shape-key cycles a third of a clap apart)."""
+  rng = random.Random(seed)
+  period = fps / rate_hz
+  if not CROWD:
+    return
+  base = clap_mesh(CROWD[0][3])
+  claps = [base, base.copy(), base.copy()]  # copies before any keyframes (a copy would carry them)
+  for gi, me in enumerate(claps):
+    kb = me.shape_keys.key_blocks["apart"]
+    f = frame + gi * period / 3
+    while f < frame + duration_s * fps:
+      for k, v in ((0.0, 1.0), (0.5, 0.0)):
+        kb.value = v
+        kb.keyframe_insert("value", frame=f + k * period)
+      f += period
+  for host, P, root, _ in CROWD:
+    for fr, hide in ((1, False), (frame - 1, False), (frame, True)):
+      host.hide_render = hide
+      host.keyframe_insert("hide_render", frame=fr)
+    groups = [[], [], []]
+    for pt in P:
+      groups[rng.randrange(3)].append(pt)
+    for gi, pts in enumerate(groups):
+      if not pts:
+        continue
+      h = mesh(f"{host.name}_ovation{gi}", pts, [], root)
+      h.instance_type = "VERTS"
+      h.show_instancer_for_render = False
+      h.show_instancer_for_viewport = False
+      for fr, hide in ((1, True), (frame - 1, True), (frame, False)):
+        h.hide_render = hide
+        h.keyframe_insert("hide_render", frame=fr)
+      link(bpy.data.objects.new(f"{h.name}_person", claps[gi]), h)
+  print(f"[stadium] ovation from frame {frame}: {sum(len(c[1]) for c in CROWD)} spectators clapping")
+
+
 def crowd_materials():
   """Per-instance random colours (Object Info > Random): mostly dark winter jackets, black/white,
   some navy/grey/red; skin tones; dark trousers."""
@@ -381,6 +451,8 @@ def stand(name, parent, length, loc, rot_z, mats, people, rng, ribbon_texts):
     host.show_instancer_for_render = False
     host.show_instancer_for_viewport = False
     person = link(bpy.data.objects.new(f"{name}_person_{kind}", people[kind]), host)  # meshes face -y = pitch
+    if kind != "cheer":
+      CROWD.append((host, P, root, people["standing"]))
     bev = person.modifiers.new("round", "BEVEL")  # soften the boxes (evaluated once, shared by instances)
     bev.width, bev.segments = 0.06, 2
   # stewards in high-vis along the front, facing the crowd
