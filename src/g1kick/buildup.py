@@ -283,7 +283,7 @@ def g1_first_time_shot_env_cfg(play: bool = False, fall_penalty: float = 200.0, 
 
 
 def g1_keeper_save_env_cfg(play: bool = False, dive_from_s: float = 1.2, relax_scale: float = 3.0,
-                           **cmd_kw) -> ManagerBasedRlEnvCfg:
+                           fall_penalty: float = 0.0, **cmd_kw) -> ManagerBasedRlEnvCfg:
   """Buffon. dive_from_s: tracking terminations loosened (x3, back to x1 at the end) from the
   take-off of the dive; cmd_kw override KeeperSaveCommandCfg fields (save/face times, shots)."""
   from mjlab.tasks.tracking.config.g1.env_cfgs import unitree_g1_flat_tracking_env_cfg
@@ -311,4 +311,8 @@ def g1_keeper_save_env_cfg(play: bool = False, dive_from_s: float = 1.2, relax_s
                                params={"command_name": "motion", "std": 0.5, "duration_s": 0.4})
   R["conceded"] = RewardTermCfg(func=keeper_conceded, weight=-2.0, params={"command_name": "motion"})
   _relax(cfg, dive_from_s, relax_scale)
+  if fall_penalty > 0:  # with the dive's terminations loosened, this mostly punishes losing the run-up
+    from mjlab.envs.mdp.rewards import is_terminated
+
+    R["fall"] = RewardTermCfg(func=is_terminated, weight=-fall_penalty)
   return cfg

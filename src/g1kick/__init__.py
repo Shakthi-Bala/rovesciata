@@ -173,3 +173,16 @@ register_mjlab_task(
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )
+
+# keeper1c-3 never stood through the opening (episodes ~25 steps from any start); the shot2 policy
+# stands fine in this env with Buffon's motion, so the keeper policies had learned to throw themselves
+# at the save: no fall penalty (pass/shot use -200). Loose dive + uniform starts + fall penalty.
+KEEPER_FALL_TASK_ID = "G1-Keeper-Save-Loose-Fall-Flat"
+_BUFFON_FALL = dict(_BUFFON_LOOSE, fall_penalty=200.0)
+register_mjlab_task(
+  task_id=KEEPER_FALL_TASK_ID,
+  env_cfg=g1_keeper_save_env_cfg(**_BUFFON_FALL),
+  play_env_cfg=g1_keeper_save_env_cfg(play=True, **_BUFFON_FALL),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
