@@ -34,8 +34,16 @@ the bicycle kick → celebration**, with Zidane on the touchline and the Juventu
 ## Status
 
 - [x] Timeline + clips cut (`data/clips/buildup_live`, `buildup_close`, `save_behind`)
-- [ ] Player tracks + GVHMR for Ronaldo (cut-back), Vázquez (shot), Buffon (dive)
-- [ ] Retarget + references
-- [ ] Passer, shooter, keeper policies
-- [ ] Ball hand-offs, joint evaluation
-- [ ] Multi-robot render with crowd + Zidane
+- [x] GVHMR + retarget: Ronaldo's cut-back (`buildup_close` track 11, real time), Vázquez's shot
+      (`save_behind` track 12), Buffon's recovery + dive (`save_behind` track 2, real time:
+      shot -> save 0.48 s vs 0.5 s live)
+- [x] References (relaxed stand, no T-pose arms): `ronaldo_pass_30fps` (strike 1.97 s),
+      `vazquez_shot_30fps` (jog in, strike 2.73 s), `buffon_save_30fps` (set 2.3 s, take-off 2.6 s,
+      save 2.9 s, lands 3.2 s)
+- [x] Tasks: `G1-Pass-Ball-Flat`, `G1-Shot-FirstTime-Flat`, `G1-Keeper-Save-Flat` (`src/g1kick/buildup.py`)
+- [ ] Policies: pass1, shot1, keeper1b (keeper1 crashed: constraint buffer overflow in the dive)
+- [x] Chain + scene tooling: `handoff_xform.py` (checked against the Carvajal -> Ronaldo render),
+      `slurm/full_move_chain.sbatch`, `assemble_full_move.py`, `extract_env.py`
+- [x] Render: `blender_render --actors` (N robots), build-up / replay / Zidane / ovation shots,
+      crowd standing ovation (`blender_stadium.applause`)
+- [ ] Chain evaluation, full-move render, README
