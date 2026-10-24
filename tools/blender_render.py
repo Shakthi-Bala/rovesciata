@@ -454,7 +454,8 @@ def main():
       elif vis:
         show_window(ob, *vis)
     print(f"[blender] actor {spec['name']}: frames {f0}-{f1}, start {start}, visible {vis}, ball {spec.get('ball')}")
-    return ppos[:, pm["pelvis_geom"]], ppos[:, pm["ball_geom"]]
+    pel = ppos[:, pm["pelvis_geom"]]
+    return pel, (ppos[:, pm["ball_geom"]] if pm.get("ball_geom") is not None else pel)
 
   tracks = {}
   for spec in A["actors"]:

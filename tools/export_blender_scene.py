@@ -79,7 +79,7 @@ def main():
       meta[k] = st[k].tolist()
   # pelvis + ball tracks for the camera
   meta["pelvis_geom"] = next(j for j, gi in enumerate(geoms) if gi["body"].endswith("pelvis"))
-  meta["ball_geom"] = next(j for j, gi in enumerate(geoms) if gi["kind"] == "sphere")
+  meta["ball_geom"] = next((j for j, gi in enumerate(geoms) if gi["kind"] == "sphere"), None)  # Zidane: none
   np.savez(out / "poses.npz", pos=pos, quat=quat)
   (out / "scene.json").write_text(json.dumps(meta, indent=1))
   print(f"[export] {G} geoms x {T} frames -> {out}")

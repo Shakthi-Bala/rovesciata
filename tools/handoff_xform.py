@@ -64,9 +64,12 @@ def main():
   ball_r = qr[:, 36:39] - org
   est = int(round(k_rec - k_launch))
 
+  f0 = max(0, int(np.ceil(k_launch)) + 1)  # receiver frames before its launch: ball parked out of play
+
   def gap(k0):
-    n = min(8, len(ball) - k0, len(ball_r))
-    return float(np.mean(np.linalg.norm(ball[k0:k0 + n] @ R.T + t - ball_r[:n], axis=1))) if n > 0 else np.inf
+    f = np.arange(f0, f0 + 8)
+    f = f[(f < len(ball_r)) & (k0 + f >= 0) & (k0 + f < len(ball))]
+    return float(np.mean(np.linalg.norm(ball[k0 + f] @ R.T + t - ball_r[f], axis=1))) if len(f) else np.inf
 
   k0 = min(range(est - 2, est + 3), key=gap)
   err_v = float(np.linalg.norm(R @ v_s - v_r))
