@@ -45,6 +45,8 @@ def args():
   ap.add_argument("--partner-xform", type=Path, default=None,
                   help="json: R, t (partner -> this scene), k0 (scene frames before this rollout starts), "
                        "partner_strike_frame")
+  ap.add_argument("--actors", type=Path, default=None,
+                  help="json {kicker_k0, actors: [...]}: more robots in the kicker's frame (see add_actor)")
   ap.add_argument("--cpu", action="store_true")
   return ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
@@ -367,8 +369,17 @@ def main():
   # keyframes: sim frame f -> scene frame f + 1 + K0, linear (slow motion samples sub-frames).
   # With a partner (Carvajal's cross) this rollout starts K0 frames into the scene.
   bpy.context.preferences.edit.keyframe_new_interpolation_type = "LINEAR"
-  X = json.loads(a.partner_xform.read_text()) if a.partner else None
-  K0 = int(X["k0"]) if X else 0
+  # Other robots: --actors json, or the older --partner/--partner-xform (Carvajal's cross)
+  if a.actors:
+    A = json.loads(a.actors.read_text())
+  elif a.partner:
+    X = json.loads(a.partner_xform.read_text())
+    A = {"kicker_k0": int(X["k0"]), "actors": [{
+      "name": "carvajal", "dir": str(a.partner), "R": X["R"], "t": X["t"], "start": 0,
+      "ball": [1, int(X["k0"])], "role": "crosser", "strike_frame": int(X["partner_strike_frame"])}]}
+  else:
+    A = {"kicker_k0": 0, "actors": []}
+  K0 = int(A["kicker_k0"])
   for f in range(T):
     for j, ob in enumerate(objs):
       if ob is None or (meta["geoms"][j]["static"] and f > 0):
@@ -384,44 +395,70 @@ def main():
       for fr, hide in ((1, True), (K0, True), (K0 + 1, False)):
         ob.hide_render = hide
         ob.keyframe_insert("hide_render", frame=fr)
-  partner_pel = partner_ball = None
-  if a.partner:
+
+  def show_window(ob, first, last):
+    """hide_render keyframes: visible on scene frames [first, last] only."""
+    keys = [(1, first > 1)] + ([(first - 1, True)] if first > 2 else []) + [(first, False), (last, False), (last + 1, True)]
+    for fr, hide in keys:
+      ob.hide_render = hide
+      ob.keyframe_insert("hide_render", frame=max(fr, 1))
+
+  def add_actor(spec):
+    """Another robot's exported rollout, mapped into the kicker's frame by R, t. Actor frame f is
+    scene frame f + 1 + start; `frames` [a, b] uses only that slice (a == b: one pose held over
+    `visible`); `visible` [first, last] scene frames (default: always); `ball` [first, last] scene
+    frames its ball is shown (null: never). Returns pelvis and ball tracks in the kicker's frame."""
     from mathutils import Quaternion
-    pm = json.loads((a.partner / "scene.json").read_text())
-    PP = np.load(a.partner / "poses.npz")
-    Rm = np.array(X["R"])
+
+    d = Path(spec["dir"])
+    pm = json.loads((d / "scene.json").read_text())
+    PP = np.load(d / "poses.npz")
+    Rm = np.array(spec["R"])
     qR = Matrix(Rm.tolist()).to_quaternion()
-    ppos = PP["pos"] @ Rm.T + np.array(X["t"])
-    pobjs = []
+    ppos = PP["pos"] @ Rm.T + np.array(spec["t"])
+    pq = PP["quat"]
+    f0, f1 = spec.get("frames", [0, len(ppos) - 1])
+    start = int(spec.get("start", 0))
+    vis = spec.get("visible")
+    held = f0 == f1
+    if held and not vis:
+      raise ValueError(f"actor {spec['name']}: a held pose needs a 'visible' window")
     for j, g in enumerate(pm["geoms"]):
       if g["kind"] == "mesh":
-        bpy.ops.wm.obj_import(filepath=str(a.partner / "meshes" / f"{g['mesh']}.obj"), forward_axis="Y", up_axis="Z")
+        bpy.ops.wm.obj_import(filepath=str(d / "meshes" / f"{g['mesh']}.obj"), forward_axis="Y", up_axis="Z")
         ob = bpy.context.selected_objects[0]
         ob.data.materials.clear()
-        ob.data.materials.append(mats.get(g["material"], mats["silver"]))
+        ob.data.materials.append(mats.get(spec.get("material", {}).get(g["material"], g["material"]), mats["silver"]))
         smooth(ob)
       elif g["kind"] == "sphere":
+        if spec.get("ball") is None:
+          continue
         bpy.ops.mesh.primitive_uv_sphere_add(radius=g["size"][0], segments=48, ring_count=24)
         ob = bpy.context.object
         bpy.ops.object.shade_smooth()
         ob.data.materials.append(mats["ball"])
       else:
         continue
-      ob.name = "carvajal_" + g["name"]
+      ob.name = f"{spec['name']}_{g['name']}"
       ob.rotation_mode = "QUATERNION"
-      for f in range(len(ppos)):
+      frames = [(f0, vis[0]), (f0, vis[1])] if held else [(f, f + 1 + start) for f in range(f0, f1 + 1)]
+      for f, fr in frames:
         ob.location = ppos[f, j].tolist()
-        ob.rotation_quaternion = tuple(qR @ Quaternion(PP["quat"][f, j].tolist()))
-        ob.keyframe_insert("location", frame=f + 1)
-        ob.keyframe_insert("rotation_quaternion", frame=f + 1)
-      if g["kind"] == "sphere":  # hand the ball over to the kicker's simulation at K0
-        for fr, hide in ((1, False), (K0, False), (K0 + 1, True)):
-          ob.hide_render = hide
-          ob.keyframe_insert("hide_render", frame=fr)
-      pobjs.append(ob)
-    partner_pel = ppos[:, pm["pelvis_geom"]]
-    partner_ball = ppos[:, pm["ball_geom"]]
-    print(f"[blender] partner: {len(pobjs)} objects, {len(ppos)} frames, kicker starts at scene frame {K0 + 1}")
+        ob.rotation_quaternion = tuple(qR @ Quaternion(pq[f, j].tolist()))
+        ob.keyframe_insert("location", frame=fr)
+        ob.keyframe_insert("rotation_quaternion", frame=fr)
+      if g["kind"] == "sphere":
+        show_window(ob, *spec["ball"])
+      elif vis:
+        show_window(ob, *vis)
+    print(f"[blender] actor {spec['name']}: frames {f0}-{f1}, start {start}, visible {vis}, ball {spec.get('ball')}")
+    return ppos[:, pm["pelvis_geom"]], ppos[:, pm["ball_geom"]]
+
+  tracks = {}
+  for spec in A["actors"]:
+    tracks[spec.get("role") or spec["name"]] = (spec, *add_actor(spec))
+  cr = tracks.get("crosser")
+  partner_pel, partner_ball = (cr[1], cr[2]) if cr else (None, None)
   for ob in objs:
     if ob is not None and ob.animation_data and ob.animation_data.action:
       for fc in getattr(ob.animation_data.action, "fcurves", []):
@@ -490,31 +527,35 @@ def main():
        lambda s: (*(end[:2] + 4.2 * run_dir), 1.25), lambda s: (end[0], end[1], end[2] + 0.35),
        lambda s: 35.0 + 25.0 * ramp(s, stance - 25, stance + 225), 2.0),
     ]
-  if a.partner:
+  if cr:
     # opening shot: behind Carvajal's shoulder, pans from him onto the ball flying into the box;
     # times in kicker frames (negative = before Ronaldo's run-up), ends where "live" begins
-    ps = int(X["partner_strike_frame"])
-    cpel = np.array([S2P(p) for p in partner_pel])
-    cbal = np.array([S2P(p) for p in partner_ball])
+    c0 = int(cr[0].get("start", 0))  # Carvajal's frame 0 = scene frame c0 + 1
+    ps = int(cr[0]["strike_frame"]) + c0  # scene frame - 1 of his strike
+    cpel_a = np.array([S2P(p) for p in partner_pel])
+    cbal_a = np.array([S2P(p) for p in partner_ball])
+    Tp = len(cpel_a)
+    cpel = np.array([cpel_a[int(np.clip(g - c0, 0, Tp - 1))] for g in range(c0 + Tp)])  # scene-indexed
+    cbal = np.array([cbal_a[int(np.clip(g - c0, 0, Tp - 1))] for g in range(c0 + Tp)])
     to_k = sp[:2] - cpel[ps, :2]
     to_k /= np.linalg.norm(to_k)
     side = np.array([-to_k[1], to_k[0]])
     if (cpel[ps, :2] + 4.0 * side)[1] > cpel[ps, 1] and abs(cpel[ps, 1]) > 30:
       side = -side
     cam_xy = cpel[ps, :2] - 5.5 * to_k + 3.0 * side
-    Tp = len(cpel)
-    ctr = np.zeros((Tp + K0 + 40, 3))
+    Tc = len(cpel)
+    ctr = np.zeros((Tc + K0 + 40, 3))
     for g in range(len(ctr)):
-      body = cpel[min(g, Tp - 1)].copy()
+      body = cpel[min(g, Tc - 1)].copy()
       body[2] = max(body[2] + 0.2, 0.8)
       if g < K0:
-        bpos = cbal[min(g, Tp - 1)]
+        bpos = cbal[min(g, Tc - 1)]
       else:
         bpos = ball_p[min(g - K0, T - 1)]
       w = ramp(g, ps - 2, ps + 25)
       ctr[g] = (1 - w) * body + w * bpos
     ctr = damped(ctr, 6)
-    shots.insert(0, ("cross", max(0, ps - 110) - K0, 0, 1.0,
+    shots.insert(0, ("cross", max(c0, ps - 110) - K0, 0, 1.0,
                      lambda s: (*cam_xy, 1.8), lambda s: ctr[int(s) + K0],
                      lambda s: 45.0 - 10.0 * ramp(s + K0, ps, K0), 3.5))
   if a.only:
