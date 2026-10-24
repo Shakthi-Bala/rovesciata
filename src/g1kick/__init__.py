@@ -159,3 +159,15 @@ register_mjlab_task(
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )
+
+# keeper1c: 31 % saves but episodes end at the take-off (ee_body_pos terminations; adaptive sampling
+# 79 % on the dive bin): a G1 cannot follow Buffon's flying dive closely -> loosen 6x from 2.4 s
+KEEPER_LOOSE_TASK_ID = "G1-Keeper-Save-Loose-Flat"
+_BUFFON_LOOSE = dict(_BUFFON, dive_from_s=2.4, relax_scale=6.0)
+register_mjlab_task(
+  task_id=KEEPER_LOOSE_TASK_ID,
+  env_cfg=g1_keeper_save_env_cfg(**_BUFFON_LOOSE),
+  play_env_cfg=g1_keeper_save_env_cfg(play=True, **_BUFFON_LOOSE),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)

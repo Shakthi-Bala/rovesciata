@@ -282,7 +282,8 @@ def g1_first_time_shot_env_cfg(play: bool = False, fall_penalty: float = 200.0, 
   return cfg
 
 
-def g1_keeper_save_env_cfg(play: bool = False, dive_from_s: float = 1.2, **cmd_kw) -> ManagerBasedRlEnvCfg:
+def g1_keeper_save_env_cfg(play: bool = False, dive_from_s: float = 1.2, relax_scale: float = 3.0,
+                           **cmd_kw) -> ManagerBasedRlEnvCfg:
   """Buffon. dive_from_s: tracking terminations loosened (x3, back to x1 at the end) from the
   take-off of the dive; cmd_kw override KeeperSaveCommandCfg fields (save/face times, shots)."""
   from mjlab.tasks.tracking.config.g1.env_cfgs import unitree_g1_flat_tracking_env_cfg
@@ -309,5 +310,5 @@ def g1_keeper_save_env_cfg(play: bool = False, dive_from_s: float = 1.2, **cmd_k
   R["deflect"] = RewardTermCfg(func=keeper_deflect, weight=15.0,
                                params={"command_name": "motion", "std": 0.5, "duration_s": 0.4})
   R["conceded"] = RewardTermCfg(func=keeper_conceded, weight=-2.0, params={"command_name": "motion"})
-  _relax(cfg, dive_from_s, 3.0)
+  _relax(cfg, dive_from_s, relax_scale)
   return cfg
