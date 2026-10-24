@@ -42,3 +42,6 @@ cookies.txt
 *.zip
 !data/crosses/*.npz
 *.gesture.npy
+
+# graphify knowledge graph (rebuilt locally by git hooks: graphify-init / graphify hook install)
+graphify-out/
