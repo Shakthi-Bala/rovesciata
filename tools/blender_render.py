@@ -586,9 +586,9 @@ def main():
                           for g in range(b1 + 1)]), 6)
     shots[0:0] = [
       ("buildup", b0 - K0, b1 - K0, 1.0,
-       lambda s: (-46.0, -58.0, 21.0), lambda s: bt[int(s) + K0], lambda s: 62.0, 11.0),
+       lambda s: (-46.0, -58.0, 21.0), lambda s: bt[int(s) + K0], lambda s: 115.0, 11.0),
       ("buildup_replay", s_strike - 35 - K0, save + 45 - K0, 1.5,
-       lambda s: (7.5, 0.0, 3.6), lambda s: rt[int(s) + K0], lambda s: 38.0, 5.6),
+       lambda s: (8.5, 0.0, 6.5), lambda s: rt[int(s) + K0], lambda s: 42.0, 5.6),  # high, over the net
     ]
   if "zidane" in tracks:
     zs, zp = tracks["zidane"][0], tracks["zidane"][1]
