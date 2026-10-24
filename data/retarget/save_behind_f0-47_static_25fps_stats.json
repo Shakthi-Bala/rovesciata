@@ -1,0 +1,24 @@
+{
+ "frames": 48,
+ "fps": 25.0,
+ "duration_s": 1.92,
+ "human_height_est_m": 1.5484808683395386,
+ "ground_shift_m": 0.0,
+ "yaw_drift_removed_deg": 0.0,
+ "pelvis_z_min_max": [
+  0.3002283498757793,
+  0.7574406137890299
+ ],
+ "lowest_foot_z_max": 0.16698796634156152,
+ "frames_both_feet_above_10cm": 13,
+ "lowest_point_min_m": -0.07762161167167023,
+ "joint_limit_hits": {
+  "left_ankle_pitch_joint": 1,
+  "right_ankle_roll_joint": 19,
+  "left_shoulder_yaw_joint": 5
+ },
+ "physics_root": {
+  "stance_frames": 2,
+  "mean_speed_mps": 0.9562588906199547
+ }
+}

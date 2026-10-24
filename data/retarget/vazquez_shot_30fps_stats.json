@@ -1,0 +1,44 @@
+{
+ "base_frames": 36,
+ "segments": [
+  {
+   "csv": "data/retarget/celeb_run_f4-103_static_25fps.csv",
+   "frames": [
+    20,
+    50
+   ],
+   "start_frame": 36,
+   "added_frames": 58,
+   "yaw_deg": 49.44135327012295
+  },
+  {
+   "csv": "data/retarget/save_behind_f14-46_static_25fps.csv",
+   "frames": [
+    0,
+    32
+   ],
+   "start_frame": 94,
+   "added_frames": 46,
+   "yaw_deg": 70.81714701203916
+  },
+  {
+   "csv": "data/retarget/zidane_stand_relaxed_30fps.csv",
+   "frames": [
+    0,
+    35
+   ],
+   "start_frame": 140,
+   "added_frames": 35,
+   "yaw_deg": 150.3707262385678
+  }
+ ],
+ "frames": 190,
+ "fps": 30.0,
+ "duration_s": 6.333333333333333,
+ "lowest_point_min_max_after_base": [
+  -0.04675190867302283,
+  0.031934307171942705
+ ],
+ "root_speed_max_mps": 3.1395899723002403,
+ "root_speed_mean_celebration_mps": 1.1804500192045206
+}

@@ -1,0 +1,34 @@
+{
+ "base_frames": 36,
+ "segments": [
+  {
+   "csv": "data/retarget/buildup_close_f9-54_static_25fps.csv",
+   "frames": [
+    0,
+    45
+   ],
+   "start_frame": 36,
+   "added_frames": 63,
+   "yaw_deg": 157.07695560532392
+  },
+  {
+   "csv": "data/retarget/zidane_stand_relaxed_30fps.csv",
+   "frames": [
+    0,
+    35
+   ],
+   "start_frame": 99,
+   "added_frames": 35,
+   "yaw_deg": -24.89144604719888
+  }
+ ],
+ "frames": 149,
+ "fps": 30.0,
+ "duration_s": 4.966666666666667,
+ "lowest_point_min_max_after_base": [
+  -0.024732616634336516,
+  0.02185382913859348
+ ],
+ "root_speed_max_mps": 2.3177874378070187,
+ "root_speed_mean_celebration_mps": 0.413732016996106
+}

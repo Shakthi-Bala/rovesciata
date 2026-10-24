@@ -1,0 +1,24 @@
+{
+ "base_frames": 36,
+ "segments": [
+  {
+   "csv": "data/retarget/save_behind_f0-47_static_25fps.csv",
+   "frames": [
+    0,
+    47
+   ],
+   "start_frame": 36,
+   "added_frames": 65,
+   "yaw_deg": 126.1602389093665
+  }
+ ],
+ "frames": 131,
+ "fps": 30.0,
+ "duration_s": 4.366666666666666,
+ "lowest_point_min_max_after_base": [
+  -0.07762174796041818,
+  0.07155541239454791
+ ],
+ "root_speed_max_mps": 2.9371252376295027,
+ "root_speed_mean_celebration_mps": 0.5887007554002007
+}
