@@ -131,8 +131,8 @@ class KeeperSaveCommand(_LaunchedBall, KickBallMotionCommand):
     self.t_contact = self.contact_step * dt
     p = self.motion._body_pos_w[self.contact_step]
     pelvis = p[self.robot.body_names.index(cfg.anchor_body_name)]
-    reach = torch.stack([(p[i, :2] - pelvis[:2]).norm() for i in hand_ids])
-    k = int(torch.argmax(reach))  # the reaching hand
+    reach = torch.stack([(p[i] - pelvis).norm() for i in hand_ids])
+    k = int(torch.argmax(reach))  # the reaching hand (arm extension from the pelvis)
     self.kick_body_name, self.kick_body_idx = cfg.foot_body_names[k], hand_ids[k]
     self.contact_point_m = p[self.kick_body_idx].clone()
     face = int(round(cfg.face_time_s / dt))

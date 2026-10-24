@@ -129,18 +129,20 @@ register_mjlab_task(
 SHOT_TASK_ID = "G1-Shot-FirstTime-Flat"
 register_mjlab_task(
   task_id=SHOT_TASK_ID,
-  env_cfg=g1_first_time_shot_env_cfg(),
-  play_env_cfg=g1_first_time_shot_env_cfg(play=True),
+  env_cfg=g1_first_time_shot_env_cfg(relax_after_s=2.6),  # vazquez_shot_30fps: strike 2.73 s
+  play_env_cfg=g1_first_time_shot_env_cfg(play=True, relax_after_s=2.6),
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )
 
 # Buffon: dive and push the shot away (save/face times from his reference, set at registration)
 KEEPER_TASK_ID = "G1-Keeper-Save-Flat"
+# buffon_save_30fps: set 2.3 s, take-off 2.6 s, hands meet the ball 2.9 s, lands 3.2 s
+_BUFFON = dict(save_time_s=2.9, face_time_s=2.3, dive_from_s=2.5)
 register_mjlab_task(
   task_id=KEEPER_TASK_ID,
-  env_cfg=g1_keeper_save_env_cfg(),
-  play_env_cfg=g1_keeper_save_env_cfg(play=True),
+  env_cfg=g1_keeper_save_env_cfg(**_BUFFON),
+  play_env_cfg=g1_keeper_save_env_cfg(play=True, **_BUFFON),
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )

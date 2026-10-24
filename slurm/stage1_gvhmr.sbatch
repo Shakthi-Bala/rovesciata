@@ -37,7 +37,7 @@ TAG=${TAG:-$([[ $STATIC == 1 ]] && echo static || echo vo)}
 MOTION_FPS=${MOTION_FPS:-75}   # kick_side is a ~3x slow-motion replay: live broadcast takeoff->contact
                                # = 0.32 s vs 21 replay frames, airtime ~0.8 s (see README)
 RETARGET_ARGS=${RETARGET_ARGS:---physics-root --airtime 0.8}
-NAME=${CLIP}_f${START}-${END}_${TAG}
+NAME=${NAME:-${CLIP}_f${START}-${END}_${TAG}}   # set NAME when tracking a second person in the same clip/range
 PY=/scratch/$USER/envs/gvhmr/bin/python
 FF=${FF:-$HOME/miniconda3/envs/cv/bin/ffmpeg}
 export PATH=/scratch/$USER/envs/bin_extra:$PATH   # ffmpeg/ffprobe only (GVHMR shells out to ffmpeg)
