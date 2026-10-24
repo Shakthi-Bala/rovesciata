@@ -41,3 +41,4 @@ cookies.txt
 # downloaded archives (licensed body models etc.)
 *.zip
 !data/crosses/*.npz
+*.gesture.npy
