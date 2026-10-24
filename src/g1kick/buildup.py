@@ -302,7 +302,7 @@ def g1_keeper_save_env_cfg(play: bool = False, dive_from_s: float = 1.2, relax_s
   cfg.terminations["nan"] = TerminationTermCfg(func=nan_detection)
   old = cfg.commands["motion"]
   fields = {k: getattr(old, k) for k in old.__dataclass_fields__}
-  cfg.commands["motion"] = KeeperSaveCommandCfg(**fields, **cmd_kw)
+  cfg.commands["motion"] = KeeperSaveCommandCfg(**{**fields, **cmd_kw})  # cmd_kw may override motion fields
   R = cfg.rewards
   R["save_touch"] = RewardTermCfg(func=mdp.kick_foot_contact, weight=8.0, params={"command_name": "motion"})
   R["hand_ball_proximity"] = RewardTermCfg(

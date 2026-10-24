@@ -163,7 +163,9 @@ register_mjlab_task(
 # keeper1c: 31 % saves but episodes end at the take-off (ee_body_pos terminations; adaptive sampling
 # 79 % on the dive bin): a G1 cannot follow Buffon's flying dive closely -> loosen 6x from 2.4 s
 KEEPER_LOOSE_TASK_ID = "G1-Keeper-Save-Loose-Flat"
-_BUFFON_LOOSE = dict(_BUFFON, dive_from_s=2.4, relax_scale=6.0)
+# keeper2 (loose) still failed from the motion start: it sank out of the opening stand within 0.6 s
+# (adaptive sampling had put ~80 % of starts on the dive) -> half of the starts uniform over the motion
+_BUFFON_LOOSE = dict(_BUFFON, dive_from_s=2.4, relax_scale=6.0, adaptive_uniform_ratio=0.5)
 register_mjlab_task(
   task_id=KEEPER_LOOSE_TASK_ID,
   env_cfg=g1_keeper_save_env_cfg(**_BUFFON_LOOSE),
