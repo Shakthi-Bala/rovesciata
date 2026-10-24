@@ -4,6 +4,7 @@ from mjlab.tasks.registry import register_mjlab_task
 from mjlab.tasks.tracking.config.g1.rl_cfg import unitree_g1_tracking_ppo_runner_cfg
 from mjlab.tasks.tracking.rl import MotionTrackingOnPolicyRunner
 
+from .buildup import g1_first_time_shot_env_cfg, g1_keeper_save_env_cfg
 from .cross import g1_cross_ball_env_cfg
 from .env_cfg import g1_kick_ball_env_cfg
 
@@ -108,6 +109,38 @@ register_mjlab_task(
   task_id=CROSS_CUTBACK_TASK_ID,
   env_cfg=g1_cross_ball_env_cfg(target_az_deg=80.0),
   play_env_cfg=g1_cross_ball_env_cfg(play=True, target_az_deg=80.0),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
+
+# --- the build-up (docs/full_sequence.md) ---------------------------------------------------
+# Ronaldo's cut-back: a lofted ball to Vazquez's strike point, 14 m, landing at his foot after 1.4 s
+PASS_TASK_ID = "G1-Pass-Ball-Flat"
+_PASS = dict(cross_dist_m=14.0, target_height=0.11, flight_time_s=1.4)
+register_mjlab_task(
+  task_id=PASS_TASK_ID,
+  env_cfg=g1_cross_ball_env_cfg(relax_after_s=1.85, **_PASS),
+  play_env_cfg=g1_cross_ball_env_cfg(play=True, relax_after_s=1.85, **_PASS),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
+
+# Vazquez: Ronaldo's cut-back in from his front-left, struck first time toward the goal
+SHOT_TASK_ID = "G1-Shot-FirstTime-Flat"
+register_mjlab_task(
+  task_id=SHOT_TASK_ID,
+  env_cfg=g1_first_time_shot_env_cfg(),
+  play_env_cfg=g1_first_time_shot_env_cfg(play=True),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
+
+# Buffon: dive and push the shot away (save/face times from his reference, set at registration)
+KEEPER_TASK_ID = "G1-Keeper-Save-Flat"
+register_mjlab_task(
+  task_id=KEEPER_TASK_ID,
+  env_cfg=g1_keeper_save_env_cfg(),
+  play_env_cfg=g1_keeper_save_env_cfg(play=True),
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )

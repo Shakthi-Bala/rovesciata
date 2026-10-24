@@ -162,9 +162,11 @@ def cross_launch(env: ManagerBasedRlEnv, command_name: str, duration_s: float) -
 
 
 def g1_cross_ball_env_cfg(play: bool = False, fall_penalty: float = 200.0,
-                          relax_after_s: float | None = 2.6, target_az_deg: float = 0.0) -> ManagerBasedRlEnvCfg:
+                          relax_after_s: float | None = 2.6, target_az_deg: float = 0.0,
+                          **cmd_kw) -> ManagerBasedRlEnvCfg:
   """relax_after_s: loosen the tracking terminations from just before the strike (x2.5, back to x1
-  at the motion end) so the follow-through -> recovery to standing can be practised."""
+  at the motion end) so the follow-through -> recovery to standing can be practised. cmd_kw override
+  CrossBallMotionCommandCfg fields (e.g. a ground pass: target_height, cross_dist_m, flight_time_s)."""
   from mjlab.entity import EntityCfg
   from mjlab.envs.mdp.rewards import is_terminated
   from mjlab.sensor import ContactMatch, ContactSensorCfg
@@ -187,7 +189,7 @@ def g1_cross_ball_env_cfg(play: bool = False, fall_penalty: float = 200.0,
   old = cfg.commands["motion"]
   assert isinstance(old, MotionCommandCfg)
   fields = {k: getattr(old, k) for k in old.__dataclass_fields__}
-  cfg.commands["motion"] = CrossBallMotionCommandCfg(**fields, contact_window_s=0.1, target_az_deg=target_az_deg)
+  cfg.commands["motion"] = CrossBallMotionCommandCfg(**fields, contact_window_s=0.1, target_az_deg=target_az_deg, **cmd_kw)
   actor = cfg.observations["actor"].terms
   actor["ball_pos_b"] = ObservationTermCfg(func=mdp.ball_pos_b, params={"command_name": "motion"},
                                            noise=Unoise(n_min=-0.03, n_max=0.03))
