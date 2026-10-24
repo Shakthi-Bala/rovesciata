@@ -1,0 +1,44 @@
+{
+ "base_frames": 36,
+ "segments": [
+  {
+   "csv": "data/retarget/zidane_head_f5-83_static_29.97fps_ik.csv",
+   "frames": [
+    0,
+    78
+   ],
+   "start_frame": 36,
+   "added_frames": 79,
+   "yaw_deg": -80.04915146025006
+  },
+  {
+   "csv": "data/retarget/zidane_clap_f0-55_static_22.75fps_ik.csv",
+   "frames": [
+    0,
+    55
+   ],
+   "start_frame": 115,
+   "added_frames": 73,
+   "yaw_deg": 67.31790184558717
+  },
+  {
+   "csv": "data/retarget/stand_still_30fps.csv",
+   "frames": [
+    0,
+    35
+   ],
+   "start_frame": 188,
+   "added_frames": 35,
+   "yaw_deg": -9.93923337957349e-17
+  }
+ ],
+ "frames": 238,
+ "fps": 30.0,
+ "duration_s": 7.933333333333334,
+ "lowest_point_min_max_after_base": [
+  -0.007278408860451976,
+  0.004180027322441261
+ ],
+ "root_speed_max_mps": 0.0,
+ "root_speed_mean_celebration_mps": 0.0
+}

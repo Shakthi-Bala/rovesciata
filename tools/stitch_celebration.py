@@ -54,8 +54,11 @@ def warp_times(dur, fps, ease_in_s, v0, ease_out_s, v1):
   return ts[np.concatenate([[True], np.diff(ts) > 1e-9])]  # no repeated final sample
 
 
-def append(model, prev, seg, blend, by_velocity=False):
+def append(model, prev, seg, blend, by_velocity=False, by_root_yaw=False):
   dyaw = procrustes_yaw(model, prev[-1], seg[0])
+  if by_root_yaw:  # standing gestures: keep the pelvis heading (whole-body Procrustes follows the arms)
+    yaw_of = lambda qq: R.from_quat(qq[[4, 5, 6, 3]]).as_euler("ZYX")[0]
+    dyaw = float(yaw_of(prev[-1]) - yaw_of(seg[0]))
   if by_velocity:  # running into a clip that travels sideways to its facing: match travel direction
     n = min(5, len(prev) - 1, len(seg) - 1)
     vp, vs = prev[-1, :2] - prev[-1 - n, :2], seg[n, :2] - seg[0, :2]
@@ -103,6 +106,7 @@ def main():
   ap.add_argument("--ease-out-seg", type=int, default=-1, help="which --seg slows to a stop (default: last)")
   ap.add_argument("--align-velocity-seg", type=int, action="append", default=[],
                   help="--seg index whose yaw is aligned by travel direction instead of body pose")
+  ap.add_argument("--align-root-yaw", action="store_true", help="align every segment by pelvis heading")
   ap.add_argument("--settle-s", type=float, default=0.6, help="hold at the end (blended to the last pose)")
   ap.add_argument("--robot", default="unitree_g1")
   ap.add_argument("--out", required=True)
@@ -124,7 +128,8 @@ def main():
                        a.ease_out_s if last else 0.0, a.ease_out_speed)
     seg = sample(raw, t_in, t_out)
     n0 = len(q)
-    q, dyaw = append(model, q, seg, int(round(blend_s * fps)), by_velocity=i in a.align_velocity_seg)
+    q, dyaw = append(model, q, seg, int(round(blend_s * fps)), by_velocity=i in a.align_velocity_seg,
+                     by_root_yaw=a.align_root_yaw)
     info["segments"].append({"csv": path, "frames": [int(s0), int(s1)], "start_frame": n0,
                              "added_frames": len(q) - n0, "yaw_deg": dyaw})
   if a.settle_s > 0:
