@@ -277,6 +277,12 @@ def g1_keeper_save_env_cfg(play: bool = False, dive_from_s: float = 1.2, **cmd_k
   # "nefc overflow - please increase njmax to 332" (tracking default 250) -> NaN observations
   cfg.sim.nconmax = 90
   cfg.sim.njmax = 600
+  # keeper1b still produced a NaN physics state in a few envs (no overflow): reset those envs
+  # (rewards are already nan_to_num'ed; the observations were not)
+  from mjlab.envs.mdp.terminations import nan_detection
+  from mjlab.managers.termination_manager import TerminationTermCfg
+
+  cfg.terminations["nan"] = TerminationTermCfg(func=nan_detection)
   old = cfg.commands["motion"]
   fields = {k: getattr(old, k) for k in old.__dataclass_fields__}
   cfg.commands["motion"] = KeeperSaveCommandCfg(**fields, **cmd_kw)
