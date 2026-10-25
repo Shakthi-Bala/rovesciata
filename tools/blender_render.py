@@ -51,6 +51,8 @@ def args():
                   help="seconds after the ball crosses the line when the crowd stands and applauds")
   ap.add_argument("--humanoid-crowd", default=None,
                   help="tools/make_crowd_poses.py output dir: G1 robots as spectators (seated, then a standing ovation)")
+  ap.add_argument("--uefa-cameras", default=None,
+                  help="data/cameras: UEFA's calibrated camera positions/zooms and the all-angles edit")
   ap.add_argument("--cpu", action="store_true")
   return ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
@@ -341,6 +343,9 @@ def main():
   post = principled("post", (0.95, 0.95, 0.95), rough=0.25, coat=0.3)[0]
   netm = net_material()
   goal_net(pitch, netm)
+  if a.uefa_cameras:  # their gantries: keep the seats around each camera position empty
+    blender_stadium.KEEP_CLEAR = [tuple(json.loads(pp.read_text())["position"])
+                                  for pp in Path(a.uefa_cameras).glob("*.cam.json")]
   blender_stadium.build(pitch, post, goal_net, netm, crowd_dir=a.humanoid_crowd)
 
   mats = {"silver": principled("silver", (0.72, 0.73, 0.75), rough=0.28, metal=0.55)[0],
@@ -615,6 +620,41 @@ def main():
     shots.append(("ovation", g0, min(T - 1, g0 + 175), 1.0,
                   lambda s: (-38.0, -24.0, 1.4), lambda s: (-46.0 + 0.004 * (s - g0), -52.0, 7.5),
                   lambda s: 85.0, 5.6))
+  def uefa_edit(old):
+    """UEFA's camera positions (tools/calibrate_shot.py, data/cameras/*.cam.json; pitch frame) and
+    zooms, each panning to follow the action like the broadcast operators; edited like the
+    all-angles video: live take, celebration, replays from 4 angles + net cam, fans, Zidane."""
+    cams = {pp.stem.replace(".cam", ""): json.loads(pp.read_text()) for pp in Path(a.uefa_cameras).glob("*.cam.json")}
+    by = {x[0]: x for x in old}
+    ball_scene = lambda g: owner_ball(g) if "keeper" in tracks else ball_p[int(np.clip(g - K0, 0, T - 1))]
+    G = max(goal_f + 120 + K0, 1)
+    btrack = damped(np.array([ball_scene(g) for g in range(G + 400)]), 8)
+    btrack[:, 2] = np.clip(btrack[:, 2], 0.7, None)
+
+    def follow(cam, s0, s1, slow, lens=None, fstop=8.0, name=None, tgt=None):
+        c = cams[cam]
+        L = lens or c["lens_mm"]
+        tg = tgt or (lambda s: btrack[int(np.clip(s + K0, 0, len(btrack) - 1))])
+        return (name or cam, s0, s1, slow, lambda s: tuple(c["position"]), tg, lambda s: L, fstop)
+
+    out = []
+    pss = tracks.get("passer")
+    start = (int(pss[0].get("start", 0)) + int(pss[0]["strike_frame"]) - 60 - K0) if pss else -40
+    out.append(follow("main_live", start, goal_f + 60, 1.0, lens=105.0, fstop=11.0, name="live"))
+    out += [by[n] for n in ("celebration", "stance") if n in by]
+    if "keeper" in tracks:
+        kps, sh = tracks["keeper"][0], tracks["shooter"][0]
+        save = int(kps.get("start", 0)) + int(kps["save_frame"]) - K0
+        s_str = int(sh.get("start", 0)) + int(sh["strike_frame"]) - K0
+        out.append(follow("behind_goal", s_str - 30, save + 60, 1.0, name="replay_behind_goal"))
+        out.append(follow("high_near", save - 20, goal_f + 20, 1.0, name="replay_high"))
+    out.append(follow("side_high", strike - 25, strike + 30, 3.0, fstop=4.0, name="replay_side_high"))
+    out.append(follow("reverse_tele", strike - 5, goal_f + 40, 1.5, fstop=5.6, name="replay_reverse_tele"))
+    out += [by[n] for n in ("replay_netcam", "ovation", "zidane") if n in by]
+    return out
+
+  if a.uefa_cameras:
+    shots = uefa_edit(shots)
   if a.only:
     keep = set(a.only.split(","))
     shots = [x for x in shots if x[0] in keep]

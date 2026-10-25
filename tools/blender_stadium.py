@@ -28,6 +28,8 @@ L, W = 105.0, 68.0  # pitch length / width
 HL, HW = L / 2, W / 2
 CROWD = []  # (host, seat points, stand root, person mesh) of seated/standing spectators, for applause()
 CLAP = None  # humanoid crowd: the G1 clapping mesh (shape key "apart"); None -> box people
+KEEP_CLEAR = []  # pitch-frame points (broadcast camera positions) with no spectators within KEEP_CLEAR_R
+KEEP_CLEAR_R = 4.0
 
 
 # ------------------------------------------------------------------------------------- helpers
@@ -516,7 +518,13 @@ def stand(name, parent, length, loc, rot_z, mats, people, rng, ribbon_texts):
         continue
       r = rng.random()
       kind = "seated" if r < 0.45 else ("standing" if r < 0.87 else "cheer")
-      pts[kind].append((x + rng.uniform(-0.09, 0.09), py + rng.uniform(-0.05, 0.05), pz))
+      pt = (x + rng.uniform(-0.09, 0.09), py + rng.uniform(-0.05, 0.05), pz)
+      if KEEP_CLEAR:  # a camera position on a gantry in the stand: no spectator in front of the lens
+        c, s_ = math.cos(rot_z), math.sin(rot_z)
+        w = (loc[0] + c * pt[0] - s_ * pt[1], loc[1] + s_ * pt[0] + c * pt[1], loc[2] + pt[2])
+        if any(math.dist(w, k) < KEEP_CLEAR_R for k in KEEP_CLEAR):
+          continue
+      pts[kind].append(pt)
   for kind, P in pts.items():
     host = mesh(f"{name}_crowd_{kind}", P, [], root)
     host.instance_type = "VERTS"
