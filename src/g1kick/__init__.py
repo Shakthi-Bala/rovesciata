@@ -4,7 +4,7 @@ from mjlab.tasks.registry import register_mjlab_task
 from mjlab.tasks.tracking.config.g1.rl_cfg import unitree_g1_tracking_ppo_runner_cfg
 from mjlab.tasks.tracking.rl import MotionTrackingOnPolicyRunner
 
-from .buildup import g1_first_time_shot_env_cfg, g1_keeper_save_env_cfg
+from .buildup import g1_first_time_shot_env_cfg, g1_keeper_save_env_cfg, g1_receive_cross_env_cfg
 from .cross import g1_cross_ball_env_cfg
 from .env_cfg import g1_kick_ball_env_cfg
 
@@ -199,6 +199,17 @@ register_mjlab_task(
   task_id=KEEPER_PARRY_TASK_ID,
   env_cfg=g1_keeper_save_env_cfg(**_BUFFON_PARRY),
   play_env_cfg=g1_keeper_save_env_cfg(play=True, **_BUFFON_PARRY),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
+
+# Carvajal crosses the ball rolling out from Buffon's save (recorded parries), cut-back like cross10
+RECEIVE_CROSS_TASK_ID = "G1-Cross-Receive-Flat"
+_PARRIES = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "data/crosses/buffon_parries.npz")
+register_mjlab_task(
+  task_id=RECEIVE_CROSS_TASK_ID,
+  env_cfg=g1_receive_cross_env_cfg(parry_file=_PARRIES, target_az_deg=80.0),
+  play_env_cfg=g1_receive_cross_env_cfg(play=True, parry_file=_PARRIES, target_az_deg=80.0),
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )

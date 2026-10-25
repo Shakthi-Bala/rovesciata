@@ -204,6 +204,106 @@ class KeeperSaveCommandCfg(KickBallMotionCommandCfg):
     return KeeperSaveCommand(self, env)
 
 
+class ReceiveCrossCommand(CrossBallMotionCommand):
+  """Carvajal crosses the ball Buffon's save sends out to him: a recorded parry (tools/
+  record_parries.py), rotated so it arrives from `cross_from_deg` (+- jitter) and placed so it
+  reaches his strike point at his strike frame. A rolling ball's path depends on its spin and the
+  grass friction, so the ball is set from the recorded path (position, velocity, spin) rather than
+  a ballistic formula; the simulation then reproduces the recorded roll."""
+
+  cfg: ReceiveCrossCommandCfg
+
+  def __init__(self, cfg: ReceiveCrossCommandCfg, env: ManagerBasedRlEnv):
+    super().__init__(cfg, env)
+    import numpy as np
+
+    self.fwd = _heading(self, self.contact_step)
+    d = np.load(cfg.parry_file)
+    dev = self.device
+    self.path_pos = torch.tensor(d["path_pos"], dtype=torch.float32, device=dev)  # [M, L, 3] rel. arrival
+    self.path_vel = torch.tensor(d["path_vel"], dtype=torch.float32, device=dev)
+    self.path_angvel = torch.tensor(d["path_angvel"], dtype=torch.float32, device=dev)
+    self.lead = int(d["lead_frames"])
+    adir = torch.tensor(d["arrive_dir"], dtype=torch.float32, device=dev)
+    f = self.fwd
+    r = torch.stack([f[1], -f[0], torch.zeros_like(f[0])])
+    az = math.radians(cfg.cross_from_deg)
+    uk = -(math.cos(az) * f + math.sin(az) * r)  # direction the incoming ball travels
+    self.path_yaw = math.atan2(float(uk[1]), float(uk[0])) - torch.atan2(adir[:, 1], adir[:, 0])  # [M]
+    n = self.num_envs
+    self.path_idx = torch.zeros(n, dtype=torch.long, device=dev)
+    self.yaw = torch.zeros(n, device=dev)
+    print(f"[ReceiveCrossCommand] {len(self.path_pos)} recorded parries, lead {self.lead * env.step_dt:.2f} s, "
+          f"arriving from {cfg.cross_from_deg:.0f} deg +- {cfg.cross_az_jitter_deg:.0f}")
+
+  def _sample_cross(self, env_ids: torch.Tensor) -> None:
+    if not len(env_ids):
+      return
+    j = torch.randint(0, len(self.path_pos), (len(env_ids),), device=self.device)
+    jit = math.radians(self.cfg.cross_az_jitter_deg)
+    self.path_idx[env_ids] = j
+    self.yaw[env_ids] = self.path_yaw[j] + sample_uniform(-jit, jit, (len(env_ids),), device=self.device)
+    self.launch_time[env_ids] = self.t_contact - self.lead * self._env.step_dt
+
+  def _rot(self, v: torch.Tensor, yaw: torch.Tensor) -> torch.Tensor:
+    c, s = torch.cos(yaw), torch.sin(yaw)
+    return torch.stack([c * v[:, 0] - s * v[:, 1], s * v[:, 0] + c * v[:, 1], v[:, 2]], -1)
+
+  def _write_ball(self, env_ids: torch.Tensor) -> None:
+    dt = self._env.step_dt
+    k = torch.round((self.motion_time()[env_ids] - self.launch_time[env_ids]) / dt).long()
+    L = self.path_pos.shape[1]
+    j = self.path_idx[env_ids]
+    kc = k.clamp(0, L - 1)
+    yaw = self.yaw[env_ids]
+    origin = self._env.scene.env_origins[env_ids]
+    pos = self._rot(self.path_pos[j, kc], yaw) + self.contact_point_m[None] + origin
+    pos[:, 2] = self.path_pos[j, kc, 2] + origin[:, 2]  # recorded heights are absolute
+    vel = self._rot(self.path_vel[j, kc], yaw)
+    w = self._rot(self.path_angvel[j, kc], yaw)
+    park = (k < 0) | (k >= L)
+    out = origin + torch.tensor([30.0, 30.0, self.cfg.ball_radius], device=self.device)
+    pos = torch.where(park[:, None], out, pos)
+    vel = torch.where(park[:, None], torch.zeros_like(vel), vel)
+    w = torch.where(park[:, None], torch.zeros_like(w), w)
+    quat = torch.zeros(len(env_ids), 4, device=self.device)
+    quat[:, 0] = 1.0
+    self.ball.write_root_state_to_sim(torch.cat([pos, quat, vel, w], -1), env_ids=env_ids)
+    # launch state for the scene placement (tools/assemble_full_move.py)
+    self.launch_pos[env_ids] = pos
+    self.launch_vel[env_ids] = vel
+    self.kicked[env_ids] = False
+
+  def _update_command(self, env_ids: torch.Tensor | None = None):
+    KickBallMotionCommand._update_command(self, env_ids)
+    launch_step = torch.round(self.launch_time / self._env.step_dt).long()
+    ids = torch.nonzero(self.time_steps == launch_step).flatten()
+    if len(ids):
+      self._write_ball(ids)
+
+
+@dataclass(kw_only=True)
+class ReceiveCrossCommandCfg(CrossBallMotionCommandCfg):
+  parry_file: str = ""
+  cross_from_deg: float = -25.0  # the save rolls in from his front-left (full-move scene geometry)
+  cross_az_jitter_deg: float = 10.0
+
+  def build(self, env: ManagerBasedRlEnv) -> ReceiveCrossCommand:
+    return ReceiveCrossCommand(self, env)
+
+
+def g1_receive_cross_env_cfg(play: bool = False, parry_file: str = "", **kw) -> ManagerBasedRlEnvCfg:
+  """Carvajal's cut-back cross (cross10 settings) of the ball rolling out from Buffon's save."""
+  from .cross import g1_cross_ball_env_cfg
+
+  cfg = g1_cross_ball_env_cfg(play=play, **kw)
+  old = cfg.commands["motion"]
+  fields = {k: getattr(old, k) for k in old.__dataclass_fields__}
+  fields.update(parry_file=parry_file, cross_from_deg=-25.0, cross_az_jitter_deg=10.0)
+  cfg.commands["motion"] = ReceiveCrossCommandCfg(**fields)
+  return cfg
+
+
 # --------------------------------------------------------------------------- keeper rewards
 def keeper_deflect(env: ManagerBasedRlEnv, command_name: str, std: float, duration_s: float) -> torch.Tensor:
   """After the touch: 1 - on-target score of the ball's predicted path (pushed wide/over = 1)."""
