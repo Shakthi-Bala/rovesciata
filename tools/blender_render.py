@@ -578,18 +578,27 @@ def main():
     b0 = int(pss.get("start", 0)) + int(pss["strike_frame"]) - 60
     save = int(kps.get("start", 0)) + int(kps["save_frame"])
     b1 = save + 70
+    if A.get("continuous") and "crosser" in tracks:  # one take: follow the parry out to Carvajal
+      crs = tracks["crosser"][0]
+      b1 = int(crs.get("start", 0)) + int(crs["strike_frame"]) - 110  # where the cross shot starts
     bt = damped(np.array([owner_ball(g) for g in range(b1 + 1)]), 10)
     bt[:, 2] = np.clip(bt[:, 2], 0.6, None)
     sh = tracks["shooter"][0]
     s_strike = int(sh.get("start", 0)) + int(sh["strike_frame"])
     rt = damped(np.array([0.5 * owner_ball(g) + 0.5 * S2P(tracks["keeper"][1][int(np.clip(g - int(kps.get("start", 0)), 0, len(tracks["keeper"][1]) - 1))])
                           for g in range(b1 + 1)]), 6)
-    shots[0:0] = [
+    bu = [
       ("buildup", b0 - K0, b1 - K0, 1.0,
        lambda s: (-46.0, -58.0, 21.0), lambda s: bt[int(s) + K0], lambda s: 115.0, 11.0),
       ("buildup_replay", s_strike - 35 - K0, save + 45 - K0, 1.5,
        lambda s: (8.5, 0.0, 6.5), lambda s: rt[int(s) + K0], lambda s: 42.0, 5.6),  # high, over the net
     ]
+    if A.get("continuous"):  # live take first; the save's replay after the goal replays
+      shots[0:0] = bu[:1]
+      after = next((i for i, x in enumerate(shots) if x[0] == "replay_reverse"), len(shots) - 1) + 1
+      shots.insert(after, bu[1])
+    else:
+      shots[0:0] = bu
   if "zidane" in tracks:
     zs, zp = tracks["zidane"][0], tracks["zidane"][1]
     z0 = int(zs.get("start", 0))

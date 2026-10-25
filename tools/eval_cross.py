@@ -35,6 +35,8 @@ def main():
   ap.add_argument("--cross-file", default=None,
                   help="incoming-ball tasks (G1-Shot-FirstTime-Flat): replay balls recorded from the previous "
                        "robot (its crosses.npz) instead of scripted ones; env i gets ball i mod N")
+  ap.add_argument("--cmd", action="append", default=[], metavar="KEY=VALUE",
+                  help="set a motion-command cfg field (JSON value), e.g. parry_sequential=true")
   ap.add_argument("--dump-states", action="store_true",
                   help="also save every env's qpos over the motion + model.mjb (for the joint render)")
   a = ap.parse_args()
@@ -47,6 +49,13 @@ def main():
   cmd_cfg = cfg.commands["motion"]
   cmd_cfg.motion_file = a.motion_file
   cmd_cfg.sampling_mode = "start"
+  for kv in a.cmd:
+    k, v = kv.split("=", 1)
+    try:
+      v = json.loads(v)
+    except json.JSONDecodeError:
+      pass
+    setattr(cmd_cfg, k, v)
   cfg.terminations = {k: v for k, v in cfg.terminations.items() if k == "time_out"}
   env = ManagerBasedRlEnv(cfg=cfg, device="cuda:0")
   venv = RslRlVecEnvWrapper(env, clip_actions=agent.clip_actions)
@@ -109,7 +118,11 @@ def main():
              target_m=cmd.target_m.cpu().numpy(), ball_rest=cmd.ball_rest.cpu().numpy(),
              # incoming ball (all envs; meaningful for incoming-ball tasks): handoff_xform.py
              launch_pos=(cmd.launch_pos - env.scene.env_origins).cpu().numpy(),
-             launch_vel=cmd.launch_vel.cpu().numpy(), launch_time=cmd.launch_time.cpu().numpy())
+             launch_vel=cmd.launch_vel.cpu().numpy(), launch_time=cmd.launch_time.cpu().numpy(),
+             contact_point_m=cmd.contact_point_m.cpu().numpy(),
+             # ReceiveCross (Carvajal on recorded parries): which parry and rotation each env got
+             **({"path_idx": cmd.path_idx.cpu().numpy(), "path_yaw": cmd.yaw.cpu().numpy(), "lead_frames": cmd.lead}
+                if hasattr(cmd, "path_idx") else {}))
   (a.out / "metrics.json").write_text(json.dumps(res, indent=1))
   print(json.dumps(res, indent=1))
 

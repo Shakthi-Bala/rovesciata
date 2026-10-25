@@ -239,8 +239,11 @@ class ReceiveCrossCommand(CrossBallMotionCommand):
   def _sample_cross(self, env_ids: torch.Tensor) -> None:
     if not len(env_ids):
       return
-    j = torch.randint(0, len(self.path_pos), (len(env_ids),), device=self.device)
-    jit = math.radians(self.cfg.cross_az_jitter_deg)
+    if self.cfg.parry_sequential:  # chain evaluation: env i replays parry i mod M, no jitter
+      j = env_ids % len(self.path_pos)
+    else:
+      j = torch.randint(0, len(self.path_pos), (len(env_ids),), device=self.device)
+    jit = 0.0 if self.cfg.parry_sequential else math.radians(self.cfg.cross_az_jitter_deg)
     self.path_idx[env_ids] = j
     self.yaw[env_ids] = self.path_yaw[j] + sample_uniform(-jit, jit, (len(env_ids),), device=self.device)
     self.launch_time[env_ids] = self.t_contact - self.lead * self._env.step_dt
@@ -287,6 +290,7 @@ class ReceiveCrossCommandCfg(CrossBallMotionCommandCfg):
   parry_file: str = ""
   cross_from_deg: float = -25.0  # the save rolls in from his front-left (full-move scene geometry)
   cross_az_jitter_deg: float = 10.0
+  parry_sequential: bool = False
 
   def build(self, env: ManagerBasedRlEnv) -> ReceiveCrossCommand:
     return ReceiveCrossCommand(self, env)

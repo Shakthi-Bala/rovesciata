@@ -128,7 +128,10 @@ def main():
     mujoco.mj_saveModel(env.sim.mj_model, str(a.out / "model.mjb"), None)
     np.savez(a.out / "states_all.npz", qpos=torch.stack(qpos).numpy(), dt=dt, env_origins=org.cpu().numpy(),
              t_strike=cmd.t_contact, goal_center_m=cmd.goal_center_m.cpu().numpy(),
-             goal_dir=cmd.goal_dir.cpu().numpy(), parry_target_m=tgt)
+             goal_dir=cmd.goal_dir.cpu().numpy(), parry_target_m=tgt,
+             # incoming shots, for the shot -> keeper hand-off (tools/handoff_xform.py)
+             launch_pos=(cmd.launch_pos - org).cpu().numpy(), launch_vel=cmd.launch_vel.cpu().numpy(),
+             launch_time=cmd.launch_time.cpu().numpy())
   (a.out / "metrics.json").write_text(json.dumps(res, indent=1))
   print(json.dumps(res, indent=1))
 
