@@ -155,6 +155,10 @@ class KeeperSaveCommand(_LaunchedBall, KickBallMotionCommand):
     base = self.motion._body_pos_w[face, self.robot.body_names.index(cfg.anchor_body_name)].clone()
     base[2] = 0.0
     self.goal_center_m = base + self.goal_dir * cfg.goal_distance
+    self.parry_target_m = None  # where the save should send the ball (Carvajal), pitch frame of this goal
+    if cfg.parry_target_pitch is not None:
+      px, py = cfg.parry_target_pitch
+      self.parry_target_m = self.goal_center_m + px * self.goal_dir + py * self.goal_lat
     self.conceded = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
     self.metrics["saved"] = torch.zeros(self.num_envs, device=self.device)
     self.metrics["conceded"] = torch.zeros(self.num_envs, device=self.device)
@@ -192,6 +196,9 @@ class KeeperSaveCommandCfg(KickBallMotionCommandCfg):
   launch_height: float = 0.11
   target_jitter: float = 0.08
   contact_window_s: float = 0.15
+  # parry target in this goal's pitch frame (x into the goal from the goal-line centre, so the field
+  # is x < 0; y along goal_lat), e.g. Carvajal's strike spot so the save rolls out to him
+  parry_target_pitch: tuple[float, float] | None = None
 
   def build(self, env: ManagerBasedRlEnv) -> KeeperSaveCommand:
     return KeeperSaveCommand(self, env)
@@ -205,6 +212,22 @@ def keeper_deflect(env: ManagerBasedRlEnv, command_name: str, std: float, durati
   active = cmd.kicked & (t <= cmd.t_contact + duration_s)
   miss, reaches = cmd.predict_goal_line()
   r = 1.0 - torch.exp(-(miss / std) ** 2) * reaches.float()
+  return torch.where(active, r, torch.zeros_like(r))
+
+
+def keeper_parry(env: ManagerBasedRlEnv, command_name: str, v_des: float, side_std: float,
+                 duration_s: float) -> torch.Tensor:
+  """After the touch: horizontal ball speed toward the parry target (capped at v_des, enough to
+  roll there: ~0.8 m/s^2 on grass plus ~15 % per bounce) x a Gaussian on the sideways speed."""
+  cmd: KeeperSaveCommand = env.command_manager.get_term(command_name)
+  t = cmd.motion_time()
+  active = cmd.kicked & (t > cmd.t_contact - cmd.cfg.contact_window_s) & (t <= cmd.t_contact + duration_s)
+  to = cmd.parry_target_m[None, :2] + env.scene.env_origins[:, :2] - cmd.ball.data.root_link_pos_w[:, :2]
+  u = to / to.norm(dim=-1, keepdim=True).clamp(min=1e-6)
+  v = cmd.ball.data.root_link_lin_vel_w[:, :2]
+  along = (v * u).sum(-1)
+  side = (v - along[:, None] * u).norm(dim=-1)
+  r = along.clamp(min=0.0, max=v_des) / v_des * torch.exp(-(side / side_std) ** 2)
   return torch.where(active, r, torch.zeros_like(r))
 
 
@@ -283,7 +306,8 @@ def g1_first_time_shot_env_cfg(play: bool = False, fall_penalty: float = 200.0, 
 
 
 def g1_keeper_save_env_cfg(play: bool = False, dive_from_s: float = 1.2, relax_scale: float = 3.0,
-                           fall_penalty: float = 0.0, **cmd_kw) -> ManagerBasedRlEnvCfg:
+                           fall_penalty: float = 0.0, parry: tuple[float, float] | None = None,
+                           **cmd_kw) -> ManagerBasedRlEnvCfg:
   """Buffon. dive_from_s: tracking terminations loosened (x3, back to x1 at the end) from the
   take-off of the dive; cmd_kw override KeeperSaveCommandCfg fields (save/face times, shots)."""
   from mjlab.tasks.tracking.config.g1.env_cfgs import unitree_g1_flat_tracking_env_cfg
@@ -310,6 +334,9 @@ def g1_keeper_save_env_cfg(play: bool = False, dive_from_s: float = 1.2, relax_s
   R["deflect"] = RewardTermCfg(func=keeper_deflect, weight=15.0,
                                params={"command_name": "motion", "std": 0.5, "duration_s": 0.4})
   R["conceded"] = RewardTermCfg(func=keeper_conceded, weight=-2.0, params={"command_name": "motion"})
+  if parry is not None:  # (weight, v_des): send the save toward cfg.parry_target_pitch
+    R["parry"] = RewardTermCfg(func=keeper_parry, weight=parry[0],
+                               params={"command_name": "motion", "v_des": parry[1], "side_std": 3.0, "duration_s": 0.3})
   _relax(cfg, dive_from_s, relax_scale)
   if fall_penalty > 0:  # with the dive's terminations loosened, this mostly punishes losing the run-up
     from mjlab.envs.mdp.rewards import is_terminated

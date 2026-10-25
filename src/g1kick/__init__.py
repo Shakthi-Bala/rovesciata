@@ -186,3 +186,19 @@ register_mjlab_task(
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )
+
+# The save must reach Carvajal (the real move: save -> ball worked out to Carvajal -> cross -> kick).
+# Carvajal strikes 16.8 m out, 10.3 m to the side of the goal centre in the full-move scene, 18 m from
+# the save: parry toward there at ~9 m/s (rolls ~18 m in ~3 s on this grass).
+KEEPER_PARRY_TASK_ID = "G1-Keeper-Parry-Flat"
+CARVAJAL_SPOT_PITCH = (-16.82, 10.34)
+_SHOTS = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "data/crosses/vazquez_shot2.npz")
+_BUFFON_PARRY = dict(_BUFFON_FALL, parry_target_pitch=CARVAJAL_SPOT_PITCH, parry=(15.0, 9.0),
+                     cross_file=_SHOTS, cross_file_prob=0.8)  # 224 shots from shot2 on Ronaldo's passes
+register_mjlab_task(
+  task_id=KEEPER_PARRY_TASK_ID,
+  env_cfg=g1_keeper_save_env_cfg(**_BUFFON_PARRY),
+  play_env_cfg=g1_keeper_save_env_cfg(play=True, **_BUFFON_PARRY),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
