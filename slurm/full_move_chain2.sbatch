@@ -18,7 +18,7 @@ OUT=${OUT:-outputs/eval/full_move2}
 N=${N:-512}
 PASS=${PASS:-outputs/eval/full_move/pass}   # pass + shot rollouts of the first chain (same policies)
 SHOT=${SHOT:-outputs/eval/full_move/shot}
-CKPT_KICK=${CKPT_KICK:-logs/rsl_rl/g1_kick_ball/2026-10-18_03-29-11_ball19_carvajal_crosses/model_85985.pt}
+CKPT_KICK=${CKPT_KICK:-logs/rsl_rl/g1_kick_ball/*_ball22_left}  # ball19 (front-right crosses) with KICK_TASK=G1-Kick-Ball-Carvajal-Flat
 PY=third_party/mjlab/.venv/bin/python
 mkdir -p "$OUT"
 latest() {  # a checkpoint file, or a run dir/glob -> its last model_*.pt
@@ -31,7 +31,7 @@ $MJPY tools/record_parries.py --checkpoint-file "$(latest "${CKPT_KEEPER:?}")" -
 $MJPY tools/eval_cross.py --task G1-Cross-Receive-Flat --checkpoint-file "$(latest "${CKPT_CARV:?}")" \
   --motion-file data/motions/cross_carvajal_full.npz --num-envs "$N" --seed 11 --dump-states \
   --cmd parry_file=$OUT/keeper/parries.npz --cmd parry_sequential=true --out "$OUT/carvajal"
-KICK=(--task G1-Kick-Ball-Carvajal-Flat --checkpoint-file "$CKPT_KICK" --motion-file data/motions/kick_celebration_hips.npz
+KICK=(--task "${KICK_TASK:-G1-Kick-Ball-Carvajal-Left-Flat}" --checkpoint-file "$(latest "$CKPT_KICK")" --motion-file data/motions/kick_celebration_hips.npz
       --cross-file "$OUT/carvajal/crosses.npz" --single-kick --flight-time-s 2 --seed 7 --num-envs "$N")
 $MJPY tools/eval_render_local.py "${KICK[@]}" --no-video --output-dir "$OUT/kick"
 

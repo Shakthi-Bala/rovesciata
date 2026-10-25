@@ -296,14 +296,15 @@ class ReceiveCrossCommandCfg(CrossBallMotionCommandCfg):
     return ReceiveCrossCommand(self, env)
 
 
-def g1_receive_cross_env_cfg(play: bool = False, parry_file: str = "", **kw) -> ManagerBasedRlEnvCfg:
+def g1_receive_cross_env_cfg(play: bool = False, parry_file: str = "", arrive_from_deg: float = -25.0,
+                             **kw) -> ManagerBasedRlEnvCfg:
   """Carvajal's cut-back cross (cross10 settings) of the ball rolling out from Buffon's save."""
   from .cross import g1_cross_ball_env_cfg
 
   cfg = g1_cross_ball_env_cfg(play=play, **kw)
   old = cfg.commands["motion"]
   fields = {k: getattr(old, k) for k in old.__dataclass_fields__}
-  fields.update(parry_file=parry_file, cross_from_deg=-25.0, cross_az_jitter_deg=10.0)
+  fields.update(parry_file=parry_file, cross_from_deg=arrive_from_deg, cross_az_jitter_deg=10.0)
   cfg.commands["motion"] = ReceiveCrossCommandCfg(**fields)
   return cfg
 
