@@ -49,6 +49,8 @@ def args():
                   help="json {kicker_k0, actors: [...]}: more robots in the kicker's frame (see add_actor)")
   ap.add_argument("--ovation", type=float, default=None,
                   help="seconds after the ball crosses the line when the crowd stands and applauds")
+  ap.add_argument("--humanoid-crowd", default=None,
+                  help="tools/make_crowd_poses.py output dir: G1 robots as spectators (seated, then a standing ovation)")
   ap.add_argument("--cpu", action="store_true")
   return ap.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
@@ -339,7 +341,7 @@ def main():
   post = principled("post", (0.95, 0.95, 0.95), rough=0.25, coat=0.3)[0]
   netm = net_material()
   goal_net(pitch, netm)
-  blender_stadium.build(pitch, post, goal_net, netm)
+  blender_stadium.build(pitch, post, goal_net, netm, crowd_dir=a.humanoid_crowd)
 
   mats = {"silver": principled("silver", (0.72, 0.73, 0.75), rough=0.28, metal=0.55)[0],
           "black": principled("black", (0.025, 0.025, 0.03), rough=0.42, coat=0.2)[0],

@@ -27,6 +27,7 @@ from mathutils import Vector
 L, W = 105.0, 68.0  # pitch length / width
 HL, HW = L / 2, W / 2
 CROWD = []  # (host, seat points, stand root, person mesh) of seated/standing spectators, for applause()
+CLAP = None  # humanoid crowd: the G1 clapping mesh (shape key "apart"); None -> box people
 
 
 # ------------------------------------------------------------------------------------- helpers
@@ -267,6 +268,77 @@ def person_meshes():
           "cheer": build("p_cheer", (0.85, 1.4), True)}
 
 
+def humanoid_meshes(crowd_dir, ratio=0.03):
+  """G1 spectators from tools/make_crowd_poses.py (+ export_blender_scene.py): every part decimated
+  once, then joined per pose into one mesh (seated, standing, hands on head, clapping with a shape
+  key between hands together and apart). Material slots as the box people: shirt (torso, arms),
+  trousers (legs), skin (hands), hair (head)."""
+  import json
+  from pathlib import Path
+
+  global CLAP
+  crowd_dir = Path(crowd_dir)
+  meta = json.loads((crowd_dir / "blender" / "scene.json").read_text())
+  P = np.load(crowd_dir / "blender" / "poses.npz")
+  names = json.loads((crowd_dir / "poses.json").read_text())
+  parts = []
+  dg = bpy.context.evaluated_depsgraph_get()
+  for j, g in enumerate(meta["geoms"]):
+    if g["kind"] != "mesh":
+      continue
+    bpy.ops.wm.obj_import(filepath=str(crowd_dir / "blender" / "meshes" / f"{g['mesh']}.obj"), forward_axis="Y", up_axis="Z")
+    ob = bpy.context.selected_objects[0]
+    dec = ob.modifiers.new("dec", "DECIMATE")
+    dec.ratio = ratio
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    v = np.array([x.co[:] for x in me.vertices], float)
+    f = [list(pl.vertices) for pl in me.polygons]
+    b = g.get("body", "")
+    slot = 1 if any(k in b for k in ("hip", "knee", "ankle")) else (2 if ("rubber" in b or "wrist" in b) else
+                                                                        (3 if "head" in b else 0))
+    parts.append((j, v, f, slot))
+    bpy.data.objects.remove(ob)
+    bpy.data.meshes.remove(me)
+
+  def quat_R(q):
+    w, x, y, z = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+  def verts(frame):
+    return np.concatenate([v @ quat_R(P["quat"][frame, j]).T + P["pos"][frame, j] for j, v, _, _ in parts])
+
+  faces, mats, off = [], [], 0
+  for _, v, f, slot in parts:
+    faces += [[i + off for i in poly] for poly in f]
+    mats += [slot] * len(f)
+    off += len(v)
+
+  def build(name, frame):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts(frame).tolist(), [], faces)
+    me.update()
+    for pl, m_i in zip(me.polygons, mats):
+      pl.material_index = m_i
+    return me
+
+  people = {"seated": build("g1_seated", names["seated"]), "standing": build("g1_standing", names["standing"]),
+            "cheer": build("g1_head", names["head"])}  # Juventus fans: hands on the head in disbelief
+  clap = names["clap"]
+  CLAP = build("g1_clap", clap[0])
+  tmp = bpy.data.objects.new("g1_clap_tmp", CLAP)
+  tmp.shape_key_add(name="Basis")
+  sk = tmp.shape_key_add(name="apart")
+  op = verts(clap[len(clap) // 2])
+  for i, co in enumerate(op):
+    sk.data[i].co = co
+  bpy.data.objects.remove(tmp)
+  print(f"[stadium] humanoid crowd: {len(parts)} G1 parts, {len(CLAP.vertices)} verts per spectator")
+  return people
+
+
 def clap_mesh(src):
   """Standing spectator clapping: forearms raised in front of the chest; shape key "apart" opens the
   hands (basis = hands together). Built from the standing mesh: its two arm boxes (verts 8-23) are
@@ -303,7 +375,7 @@ def applause(frame: int, fps: float, duration_s: float = 40.0, rate_hz: float = 
   period = fps / rate_hz
   if not CROWD:
     return
-  base = clap_mesh(CROWD[0][3])
+  base = CLAP if CLAP is not None else clap_mesh(CROWD[0][3])
   claps = [base, base.copy(), base.copy()]  # copies before any keyframes (a copy would carry them)
   for gi, me in enumerate(claps):
     kb = me.shape_keys.key_blocks["apart"]
@@ -453,8 +525,9 @@ def stand(name, parent, length, loc, rot_z, mats, people, rng, ribbon_texts):
     person = link(bpy.data.objects.new(f"{name}_person_{kind}", people[kind]), host)  # meshes face -y = pitch
     if kind != "cheer":
       CROWD.append((host, P, root, people["standing"]))
-    bev = person.modifiers.new("round", "BEVEL")  # soften the boxes (evaluated once, shared by instances)
-    bev.width, bev.segments = 0.06, 2
+    if CLAP is None:  # box people: soften the boxes (evaluated once, shared by instances)
+      bev = person.modifiers.new("round", "BEVEL")
+      bev.width, bev.segments = 0.06, 2
   # stewards in high-vis along the front, facing the crowd
   st = [(x, -0.6, 0.0) for x in np.arange(-hx + 3, hx - 3, 9.0) + rng.uniform(-1, 1)]
   host = mesh(f"{name}_stewards", st, [], root)
@@ -520,7 +593,7 @@ def floodlights(parent, roof_z, energy=5.0e3):
   fill.visible_camera = False
 
 
-def build(parent, post_mat, net_builder, net_mat, seed=3):
+def build(parent, post_mat, net_builder, net_mat, seed=3, crowd_dir=None):
   rng = random.Random(seed)
   # ground: grass (pitch + run-off), dark surround
   grass = grass_material()
@@ -542,10 +615,13 @@ def build(parent, post_mat, net_builder, net_mat, seed=3):
   ribbon_txt = mat_principled("ribbon_txt", (1, 1, 1), 0.4, emit=(0.95, 0.95, 1.0), strength=5.0)
   shirt, trousers, skin, hair = crowd_materials()
   stw = steward_material()
-  people = person_meshes()
+  people = humanoid_meshes(crowd_dir) if crowd_dir else person_meshes()
   for me in people.values():
     for m in (shirt, trousers, skin, hair):
       me.materials.append(m)
+  if CLAP is not None:
+    for m in (shirt, trousers, skin, hair):
+      CLAP.materials.append(m)
   mats = (concrete, seat, facade, roof, lamp, ribbon, ribbon_txt, stw, trousers, skin, hair)
   ribbon_texts = ["OVERHEAD KICK", "G1  29 DOF", "MUJOCO WARP", "TURIN  3 . 4 . 2018"]
   front_off = 9.0  # first row 9 m outside the lines
