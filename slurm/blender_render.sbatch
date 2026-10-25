@@ -2,6 +2,7 @@
 # Broadcast-style Cycles video of a dumped rollout (tools/blender_render.py): PNG frames at 50 fps
 # -> mp4 with a REPLAY caption on the slow-motion shots + a README gif.
 #   SCENE=outputs/eval/<run>/blender NAME=goal_stadium sbatch slurm/blender_render.sbatch
+#   ACTORS=outputs/eval/full_move2/actors.json NAME=full_move2 ARGS="--ovation 1.0" sbatch ...  # full move
 #   ARGS="--samples 64 --res 1280x720" ...   # faster draft
 #SBATCH -J blender
 #SBATCH -p short
@@ -22,6 +23,10 @@ OUT=outputs/blender/${NAME:?}
 mkdir -p "$OUT"
 [[ -n ${RESUME:-} ]] || rm -f "$OUT"/frame_*.png   # RESUME=1: keep frames, render the rest
 START=$(date +%s)
+if [[ -z ${SCENE:-} && -n ${ACTORS:-} ]]; then  # full-move scenes name their kicker rollout
+  SCENE=$(python3 -c "import json;print(json.load(open('$ACTORS'))['kicker_dir'])")
+fi
+[[ -n ${ACTORS:-} ]] && ARGS="--actors $ACTORS ${ARGS:-}"
 $BLENDER -b --factory-startup -P tools/blender_render.py -- --scene "${SCENE:?}" --out "$OUT" ${RESUME:+--skip-existing} ${ARGS:-} 2>&1 \
   | grep -vE "HIPEW|^Fra:|Synchronizing|Updating|Loading render kernels|Saved:|Time:|Remaining" || true
 N=$(ls "$OUT"/frame_*.png | wc -l)

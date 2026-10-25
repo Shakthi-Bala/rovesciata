@@ -21,10 +21,14 @@ SHOT=${SHOT:-outputs/eval/full_move/shot}
 CKPT_KICK=${CKPT_KICK:-logs/rsl_rl/g1_kick_ball/2026-10-18_03-29-11_ball19_carvajal_crosses/model_85985.pt}
 PY=third_party/mjlab/.venv/bin/python
 mkdir -p "$OUT"
+latest() {  # a checkpoint file, or a run dir/glob -> its last model_*.pt
+  local d; d=$(ls -d $1 2>/dev/null | tail -1)
+  if [[ -d $d ]]; then echo "$d/$(ls "$d" | grep '^model_' | sort -t_ -k2 -n | tail -1)"; else echo "$1"; fi
+}
 
-$MJPY tools/record_parries.py --checkpoint-file "${CKPT_KEEPER:?}" --cross-file "$SHOT/crosses.npz" \
-  --num-envs "$N" --seed 11 --dump-states --out "$OUT/keeper"
-$MJPY tools/eval_cross.py --task G1-Cross-Receive-Flat --checkpoint-file "${CKPT_CARV:?}" \
+$MJPY tools/record_parries.py --checkpoint-file "$(latest "${CKPT_KEEPER:?}")" --cross-file "$SHOT/crosses.npz" \
+  --num-envs "$N" --seed 11 --dump-states --out "$OUT/keeper" ${REC_ARGS:-}
+$MJPY tools/eval_cross.py --task G1-Cross-Receive-Flat --checkpoint-file "$(latest "${CKPT_CARV:?}")" \
   --motion-file data/motions/cross_carvajal_full.npz --num-envs "$N" --seed 11 --dump-states \
   --cmd parry_file=$OUT/keeper/parries.npz --cmd parry_sequential=true --out "$OUT/carvajal"
 KICK=(--task G1-Kick-Ball-Carvajal-Flat --checkpoint-file "$CKPT_KICK" --motion-file data/motions/kick_celebration_hips.npz
