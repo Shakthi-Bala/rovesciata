@@ -213,3 +213,17 @@ register_mjlab_task(
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )
+
+# The kick task always crossed from Ronaldo's front-RIGHT (60 deg). In the match the cross came from
+# Carvajal on the attacking right wing, i.e. from Ronaldo's front-LEFT (his back to goal), which made
+# the whole simulated move a mirror image of the real one (Carvajal on the wrong wing).
+CARVAJAL_LEFT_TASK_ID = "G1-Kick-Ball-Carvajal-Left-Flat"
+_KICK_LEFT = dict(fall_penalty=200.0, joint_guard=True, relax_after_landing_s=TOUCHDOWN_S, cross_file=_CARVAJAL,
+                  cross_from_deg=-60.0)
+register_mjlab_task(
+  task_id=CARVAJAL_LEFT_TASK_ID,
+  env_cfg=g1_kick_ball_env_cfg(**_KICK_LEFT),
+  play_env_cfg=g1_kick_ball_env_cfg(play=True, **_KICK_LEFT),
+  rl_cfg=_rl_cfg(),
+  runner_cls=MotionTrackingOnPolicyRunner,
+)
