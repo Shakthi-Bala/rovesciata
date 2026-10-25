@@ -1,0 +1,5 @@
+{"image": [1920, 1080], "frame_s": 44.0, "note": "UEFA replay: high camera on the near side close to the goal (build-up and kick from above)",
+ "points": {"post_l": [288, 608], "bar_l": [276, 383], "post_r": [417, 528], "bar_r": [414, 372],
+            "six_l": [170, 685], "six_fl": [595, 685], "six_fr": [798, 485], "six_r": [491, 482],
+            "box_fl": [1485, 932], "box_fr": [1435, 412], "box_r": [624, 401],
+            "arc_l": [1462, 680], "arc_r": [1447, 505]}}

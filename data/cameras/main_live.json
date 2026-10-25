@@ -1,0 +1,4 @@
+{"image": [1920, 1080], "frame_s": 12.0, "note": "UEFA live main camera (high, near touchline, goal on the left)",
+ "points": {"post_l": [183, 543], "bar_l": [172, 342], "post_r": [556, 457], "bar_r": [553, 265],
+            "six_r": [800, 403], "six_fr": [1100, 441], "six_fl": [252, 665],
+            "box_r": [1212, 304], "box_fl": [430, 1020]}}
