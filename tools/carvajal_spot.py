@@ -7,7 +7,8 @@ attacker's left): his ball at the strike (= the parry target), his heading, and 
 ball rolling from Buffon's save point arrives from, as KickBall's cross_from_deg (degrees from his
 forward toward his right) - the settings for G1-Keeper-Parry and G1-Cross-Receive.
 
-  python tools/carvajal_spot.py --cross outputs/eval/<crosses> --cross-env 7 --kick outputs/eval/<kick>
+  third_party/mjlab/.venv/bin/python tools/carvajal_spot.py --cross outputs/eval/<crosses> --cross-env 7 \
+      --kick outputs/eval/<kick>          (needs mujoco: the torso heading comes from forward kinematics)
 """
 
 import argparse
@@ -41,8 +42,17 @@ def main():
   S = np.load(a.cross / "states_all.npz")
   e, ks = a.cross_env, int(X["sender_strike_frame"])
   q = S["qpos"][ks, e]
-  w, x, y, z = q[3:7]
-  f_local = np.array([1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 0.0])
+  # heading = the TORSO's (ReceiveCrossCommand measures the arrival angle from the reference anchor,
+  # the torso): at the strike Carvajal's torso is turned ~49 deg from his pelvis
+  import mujoco
+
+  m = mujoco.MjModel.from_binary_path(str(a.cross / "model.mjb"))
+  dm = mujoco.MjData(m)
+  dm.qpos[:] = q
+  mujoco.mj_kinematics(m, dm)
+  torso = next(i for i in range(m.nbody) if m.body(i).name.endswith("torso_link"))
+  f_local = dm.xmat[torso].reshape(3, 3)[:, 0].copy()
+  f_local[2] = 0.0
   f = R @ f_local
   f /= np.linalg.norm(f)
   fp = np.array([f @ gd, f @ lat])

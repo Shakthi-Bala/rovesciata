@@ -291,8 +291,10 @@ def main():
     return np.array(to_sim.inverted() @ Vector(p))
 
   bv = np.diff(ball, axis=0) / dt
-  jump = np.diff(bv, axis=0)[:, :2] @ gd[:2]
-  strike = int(np.nonzero(jump > 4.0)[0][0]) + 1
+  sg = bv[:, :2] @ gd[:2]  # ball speed toward the goal
+  rise = sg[3:] - sg[:-3]  # the strike can spread over two steps (ball22: 3.8 -> 7.8 -> 11.7 m/s)
+  k0 = int(np.nonzero(rise > 4.0)[0][0])
+  strike = k0 + int(np.argmax(np.diff(sg)[k0:k0 + 4])) + 1  # the biggest single-step jump in that window
   past = (ball[:, :2] - gc[:2]) @ gd[:2]
   crossed = np.nonzero(past > 0.11)[0]
   goal_f = int(crossed[crossed > strike][0]) if len(crossed[crossed > strike]) else min(T - 1, strike + 50)

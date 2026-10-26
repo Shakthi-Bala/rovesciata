@@ -230,7 +230,8 @@ register_mjlab_task(
 
 # --- after the mirror fix (front-left crosses, ball22): Carvajal on the attacking RIGHT wing ----------
 # tools/carvajal_spot.py on ball22's kicks of Carvajal's crosses: strike 17.05 m out, 10.2 m to the
-# attacker's right; a parry from Buffon's save point travels 17.7 m and arrives from his front-right
+# attacker's right; a parry from Buffon's save point travels 17.7 m and arrives from -23.4 deg of his TORSO
+# heading (the task's reference; +25.3 was measured from the pelvis, turned 49 deg from the torso at the strike)
 CARVAJAL_SPOT_PITCH_R = (-17.05, -10.2)
 KEEPER_PARRY_R_TASK_ID = "G1-Keeper-Parry-R-Flat"
 _BUFFON_PARRY_R = dict(_BUFFON_PARRY, parry_target_pitch=CARVAJAL_SPOT_PITCH_R)
@@ -245,8 +246,8 @@ RECEIVE_CROSS_R_TASK_ID = "G1-Cross-Receive-R-Flat"
 _PARRIES_R = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "data/crosses/buffon_parries_r.npz")
 register_mjlab_task(
   task_id=RECEIVE_CROSS_R_TASK_ID,
-  env_cfg=g1_receive_cross_env_cfg(parry_file=_PARRIES_R, arrive_from_deg=25.3, target_az_deg=80.0),
-  play_env_cfg=g1_receive_cross_env_cfg(play=True, parry_file=_PARRIES_R, arrive_from_deg=25.3, target_az_deg=80.0),
+  env_cfg=g1_receive_cross_env_cfg(parry_file=_PARRIES_R, arrive_from_deg=-23.4, target_az_deg=80.0),
+  play_env_cfg=g1_receive_cross_env_cfg(play=True, parry_file=_PARRIES_R, arrive_from_deg=-23.4, target_az_deg=80.0),
   rl_cfg=_rl_cfg(),
   runner_cls=MotionTrackingOnPolicyRunner,
 )
