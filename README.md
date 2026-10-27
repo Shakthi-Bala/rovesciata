@@ -13,12 +13,8 @@
 Cristiano Ronaldo's overhead kick vs Juventus (UEFA Champions League quarter-final, 3 April 2018)
 reconstructed in 3D from a single TV camera, retargeted to a 29-DoF Unitree G1, and learned as a
 physics-based control policy with deep reinforcement learning, including the cross and the strike.
-Then the whole move: five simulated players, one ball, from Ronaldo's cut-back to the goal.
-
-<p align="center">
-  <img src="docs/media/full_move_live.gif" alt="Live wide shot from UEFA's main camera position: Ronaldo's cut-back, Vazquez's first-time shot, Buffon's diving save parried out toward Carvajal on the right wing, all G1 robots" width="100%">
-</p>
-<p align="center"><sub><b>The whole move, one simulation chain.</b> Ronaldo's cut-back → Vázquez's first-time shot → Buffon's diving save, parried out → it rolls to Carvajal → his cross → Ronaldo's bicycle kick → goal. Five G1 policies, each trained from the match footage, each meeting the ball the previous one actually played (hand-offs within 11 cm), filmed from UEFA's main camera position recovered from the broadcast (above: the live take, up to the ball rolling out to Carvajal). <b><a href="docs/media/full_move_1080p.mp4">▶ Watch the 56 s edit in 1080p</a></b> (<a href="docs/media/full_move.mp4">540p, 8 MB</a>): live take, close-ups of Carvajal's cross and Cristiano's overhead kick, replays from UEFA's angles, the crowd's standing ovation, Zidane.</sub></p>
+Then the whole move: five simulated players, one ball, from Ronaldo's cut-back to the goal
+([▶ 1080p video](docs/media/full_move_1080p.mp4), and at the [end of this page](#the-whole-move-live)).
 
 <p align="center">
   <img src="docs/media/hero.gif" alt="Broadcast replay, GVHMR 3D body reconstruction, kinematic G1 retarget, and the trained G1 policy striking a crossed ball in physics simulation, synchronised" width="100%">
@@ -380,7 +376,9 @@ public "overhead kick from all angles" video (also the source of the camera cali
 public TV clips of the match, shown in reduced form for research commentary; the source videos
 are not redistributed.
 
+<a id="the-whole-move-live"></a>
+
 <p align="center">
   <img src="docs/media/full_move_live.gif" alt="Live wide shot from UEFA's main camera position: Ronaldo's cut-back, Vazquez's first-time shot, Buffon's diving save parried out toward Carvajal on the right wing, all G1 robots" width="100%">
 </p>
-<p align="center"><sub>Five G1 policies, one ball: the build-up of Ronaldo's goal in Turin, live from UEFA's main camera position. <b><a href="docs/media/full_move_1080p.mp4">▶ The full 56 s edit in 1080p</a></b>.</sub></p>
+<p align="center"><sub><b>The whole move, one simulation chain.</b> Ronaldo's cut-back → Vázquez's first-time shot → Buffon's diving save, parried out → it rolls to Carvajal → his cross → Ronaldo's bicycle kick → goal. Five G1 policies, each trained from the match footage, each meeting the ball the previous one actually played (hand-offs within 11 cm), filmed from UEFA's main camera position recovered from the broadcast (above: the live take, up to the ball rolling out to Carvajal). <b><a href="docs/media/full_move_1080p.mp4">▶ Watch the 56 s edit in 1080p</a></b> (<a href="docs/media/full_move.mp4">540p, 8 MB</a>): live take, close-ups of Carvajal's cross and Cristiano's overhead kick, replays from UEFA's angles, the crowd's standing ovation, Zidane.</sub></p>
