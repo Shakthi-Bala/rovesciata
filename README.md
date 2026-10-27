@@ -358,25 +358,6 @@ ACTORS=outputs/eval/full_move4/actors.json NAME=full_move \
 Written for a SLURM cluster (WPI Turing): MuJoCo renders with OSMesa
 (`slurm/env_mjlab.sh`); the GVHMR env (torch 2.3 + cu121) needs a pre-Blackwell GPU (L40S/A100/H100).
 
-## Roadmap
-
-- [x] Video → 3D human → G1 motion, physically consistent
-- [x] Motion-tracking policy at the real airtime (curriculum)
-- [x] Crossed ball + overhead strike (0.6 s airtime)
-- [x] Ball task carried up the curriculum to the real 0.8 s airtime (88.7% strikes)
-- [x] Goal frame + simulated goals metric; aimed shots: 0.8% → 41.8% goals
-- [x] Harder shots (14.7 m/s) at a physical goal frame: 87.1% goals
-- [x] Landing from the close-up angle: kick → land → lie (93.4%)
-- [x] Getting back up after the landing (91.8%)
-- [x] Ronaldo's celebration from the footage, ending in his hands-on-hips stance (96.5%)
-- [x] Carvajal's cross by a second G1, linked to the bicycle kick: 86% goals
-- [x] Zidane's reaction on the touchline: hand on head, then applause (100%)
-- [x] Goalkeeper: Buffon's diving save, parried out (47% saved, none conceded)
-- [x] The full move as one chain: Ronaldo → Vázquez → Buffon → Carvajal's cross → bicycle kick (48% goals)
-- [x] UEFA's camera angles (calibrated from the broadcast) and a crowd of G1 robots giving a standing ovation
-- [ ] Ronaldo adjusting his run-up live to each cross (instead of starting on its path)
-- [ ] Buffon simulated through the kick (now one held pose); the real recycling of the ball between save and cross
-
 ## Credits
 
 Built on [GVHMR](https://github.com/zju3dv/GVHMR) (Shen et al., SIGGRAPH Asia 2024),
