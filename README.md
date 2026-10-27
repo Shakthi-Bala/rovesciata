@@ -24,37 +24,46 @@ Then the whole move: five simulated players, one ball, from Ronaldo's cut-back t
 <p align="center">
   <img src="docs/media/stadium_replay.gif" alt="Path-traced slow-motion replay in a floodlit stadium: the G1 jumps and strikes the crossed ball overhead in front of a packed stand" width="100%">
 </p>
-<p align="center"><sub>The same policy, path-traced in Blender Cycles inside a procedural night-match stadium (~35k spectators, floodlit roofs, LED boards) and cut like a TV replay. Nothing is animated by hand: every robot pose and the ball come straight from the MuJoCo simulation of one real-speed kick. <b><a href="docs/media/goal_and_celebration.mp4">▶ Watch the full 30 s edit</a></b> (Carvajal's cross, the live goal, three slow-motion replays, then the celebration). Pipeline: <code>--dump-states</code> → <a href="tools/export_blender_scene.py"><code>export_blender_scene.py</code></a> → <a href="tools/blender_render.py"><code>blender_render.py</code></a> + <a href="tools/blender_stadium.py"><code>blender_stadium.py</code></a>.</sub></p>
+<p align="center"><sub>The same policy, path-traced in Blender Cycles in a procedural night-match stadium. Every robot pose and the ball come straight from the MuJoCo simulation; nothing is animated by hand. <b><a href="docs/media/full_move_1080p.mp4">▶ The whole move in 1080p (56 s)</a></b> · <a href="docs/media/goal_and_celebration.mp4">the goal and celebration (30 s)</a>.</sub></p>
 
-<p align="center">
-  <img src="docs/media/cross_to_goal.gif" alt="Two G1 robots in one path-traced scene: one runs in and crosses the ball, the other meets it with a bicycle kick and scores" width="80%">
-</p>
-<p align="center"><sub>Two policies, one ball: a second G1 plays Carvajal (his dribble and cut-back cross reconstructed from the close-up replay) and its simulated cross flies into Ronaldo-bot's bicycle kick.</sub></p>
+## At a glance
 
-<p align="center">
-  <img src="docs/media/stance.gif" alt="Path-traced close-up: after the celebration run the G1 stands still with both hands on its hips in front of the floodlit stands" width="80%">
-</p>
-<p align="center"><sub>After the goal: the robot gets up, jogs off with both arms spread wide and runs along the touchline pointing a finger to the sky, as Ronaldo did in Turin (reconstructed from the broadcast), then stops in his stance, hands on hips.</sub></p>
+- **What:** a full football move, the build-up to Ronaldo's 2018 bicycle kick against Juventus,
+  learned by simulated Unitree G1 humanoids **from broadcast video** (motion capture only for the
+  get-up after the landing), and rendered as a TV broadcast from UEFA's own camera positions.
+- **How:** monocular 3D human reconstruction → robot retargeting → GPU-parallel deep RL
+  (PPO, 4096 MuJoCo-Warp environments) → five policies chained through the ball they pass.
+- **Results:** a real-speed overhead kick learned only through a curriculum (0% → **87.9%**),
+  **87.1%** goals into a FIFA goal at 14.7 m/s, and the whole move pass → shot → save → cross → kick
+  as one physics chain (**48%** goals).
+- **Skills:** deep reinforcement learning and reward design · whole-body humanoid control ·
+  computer vision (tracking, 3D pose, camera calibration) · physics simulation · motion retargeting
+  and IK · path-traced rendering · HPC/Slurm pipelines · debugging learned behaviour (reward hacks,
+  failure diagnosis).
 
-<p align="center">
-  <img src="docs/media/zidane_reaction.gif" alt="Left: Zidane on the touchline puts a hand on his head, then applauds. Right: the G1 policy doing the same in physics simulation, in sync" width="80%">
-</p>
-<p align="center"><sub>And on the touchline: Zidane, hand on his head in disbelief, then applauding. Reconstructed from two waist-up TV close-ups (left) and tracked by a G1 policy in physics (right), in sync.</sub></p>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/cross_to_goal.gif" alt="Two G1 robots: one crosses, the other meets it with a bicycle kick and scores" width="100%"><br><sub><b>Two policies, one ball.</b> A second G1 plays Carvajal; its simulated cross flies into the bicycle kick.</sub></td>
+    <td width="50%"><img src="docs/media/zidane_reaction.gif" alt="Zidane's touchline reaction from TV close-ups next to the G1 policy doing the same" width="100%"><br><sub><b>Zidane on the touchline.</b> Hand on head, then applause: TV close-ups (left) tracked by a G1 policy (right).</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/stance.gif" alt="The G1 standing with hands on hips after the celebration run" width="100%"><br><sub><b>The celebration.</b> Gets up, runs along the touchline like Ronaldo, then his hands-on-hips stance.</sub></td>
+    <td width="50%"><img src="docs/media/ovation.gif" alt="Thousands of G1 robot spectators standing and clapping" width="100%"><br><sub><b>A standing ovation.</b> ~35k G1 spectators rise for the goal, as the Juventus fans did.</sub></td>
+  </tr>
+</table>
 
 ## Highlights
 
 | | |
 |---|---|
-| **Real-speed bicycle kick** | **87.9%** of 10 s evaluation episodes completed (~8 consecutive kicks each) with the real 0.8 s airtime, vs **0%** when trained from scratch: an airtime curriculum made it learnable |
-| **Overhead strike on a crossed ball, at real speed** | **88.7%** of episodes strike a lofted cross inside a ±0.15 s window with the real 0.8 s jump; reward shaping took strikes from 19.5% to 90.6% |
-| **Goals in simulation** | Single real-speed kicks score **87.1%** of the time into a FIFA-size goal 11 m away, at **14.7 m/s** (from 0.8% and 1.7 m/s): on-target and power rewards on the predicted ball path, a realistic ball bounce, and a guard against a leg-twisting reward hack |
-| **Gets up and celebrates like Ronaldo** | One 18 s policy: kick → land → get up → Ronaldo's arms-wide jog and touchline run (extracted from the match footage) → standing still, hands on hips. **96.5%** of evaluation episodes complete without a fall, 79% goals |
-| **Carvajal's cross → Ronaldo's kick** | A second G1 learns Carvajal's dribble and cut-back cross from the replay: **100%** strikes at 10.2 m/s, median **0.52 m** from the strike point. Ronaldo-bot scores **86%** of those simulated crosses (95% strikes) |
-| **Zidane's reaction on the touchline** | Real Madrid's coach, hand on his head in disbelief, then applauding, reconstructed from waist-up TV close-ups with contact-aware arm IK: **100%** of episodes without a fall, **3.5 cm** body error |
-| **The whole move, as one chain** | Ronaldo's pass → Vázquez's shot → Buffon's save → Carvajal's cross → the kick: five policies chained by the ball itself. Passes **100%** delivered, shots **44%** struck, saves **47%** (none conceded) and parried out to Carvajal, crosses **96%** struck, then **48%** goals. Each robot is placed by the ball it receives |
-| **UEFA's camera angles** | Five broadcast cameras (main, high near/far side, reverse, behind the goal) recovered from the pitch markings in the all-angles video (2–26 px reprojection); the render films the simulation from them, in a stadium of ~35k G1 spectators who rise for a standing ovation |
-| **No mocap, one camera** | Monocular 3D reconstruction from a moving, zooming broadcast camera, fixed with physics: slow-motion detection, contact-pinned run-up, ballistic flight |
-| **Scale** | 4096 parallel MuJoCo-Warp environments on one GPU, ~127k sim steps/s; each policy trains in ~1–1.5 h |
+| **Real-speed bicycle kick** | **0% → 87.9%** episodes completed at the real 0.8 s airtime, via an airtime curriculum |
+| **Strikes a crossed ball overhead** | **88.7%** strike rate at real speed; a dense proximity reward took strikes from 19.5% to 90.6% |
+| **Scores goals** | **87.1%** goals into a FIFA-size goal 11 m away at **14.7 m/s** (from 0.8% and 1.7 m/s) |
+| **Lands, gets up, celebrates** | One 18 s policy, kick → landing → get-up → Ronaldo's touchline run → hands on hips: **96.5%** without a fall |
+| **The whole move, five robots** | Pass (**100%**) → first-time shot (**44%**) → diving save, parried out (**47%**, none conceded) → cross (**96%**) → bicycle kick (**48%** goals), chained through the ball |
+| **Broadcast-accurate cameras** | Five UEFA cameras recovered from pitch markings (PnP, 2–26 px reprojection error) |
+| **No mocap, one camera** | 3D motion from a moving, zooming TV camera, made physically consistent (slow-motion detection, contact-pinned run-up, ballistic flight) |
+| **Scale** | 4096 parallel MuJoCo-Warp environments per GPU, ~127k sim steps/s; ~1–1.5 h per policy |
 
 <p align="center">
   <img src="docs/media/sim_real_speed.gif" alt="Trained G1 policy performing the bicycle kick at real speed in physics simulation" width="60%">
@@ -157,11 +166,6 @@ the simulated ball crosses the line between the posts and under the bar.
 
 ## The whole move
 
-<p align="center">
-  <img src="docs/media/ovation.gif" alt="Telephoto on the stand: tens of thousands of G1 robot spectators standing and clapping, some with hands on their heads" width="70%">
-</p>
-<p align="center"><sub>The Juventus fans rise for Ronaldo: ~35k G1 spectators (poses from the Zidane policy's applause), seated until the goal, then clapping or holding their heads.</sub></p>
-
 The UEFA "all angles" video shows the whole goal: the live wide shot has the real-time build-up, and
 replays from a pitch-side camera and from behind the goal show Ronaldo's cut-back, Vázquez's shot
 and Buffon's save at real speed. Each player was reconstructed (GVHMR → GMR) and trained as its own
@@ -198,6 +202,8 @@ behind the goal, the high near and far side, the reverse long zoom and the net, 
   <img src="docs/media/fig_physics_root_light.png" alt="Pelvis height over time: the monocular estimate drifts from 1.35 m to 0.4 m; the physics-consistent root keeps the run-up on the ground and follows a gravity arc after takeoff" width="100%">
 </picture>
 
+### Reconstructing motion from broadcast video
+
 - **The replay is in slow motion.** Timing the same moments on the live broadcast (takeoff →
   ball contact 0.32 s, airtime ≈ 0.8 s) showed the replay is ~3× slow motion, so the motion is
   treated as 75 fps. At face value (25 fps) the robot would need 1.8 s of hang time.
@@ -206,6 +212,8 @@ behind the goal, the high near and far side, the reverse long zoom and the net, 
   doesn't fit either. The reconstruction is run camera-static and the root is rebuilt from physics:
   the lowest point on the ground through the run-up, and the centre of mass on a ballistic arc
   (gravity + measured airtime) in flight. Joint angles are untouched.
+### Learning and reward design
+
 - **An unreachable jump.** The real kick needs a 0.51 m centre-of-mass jump at 3.15 m/s takeoff.
   Trained directly, the policy plateaus at 2.5 s episodes; an airtime curriculum with warm starts
   reaches 87.9% success.
@@ -218,6 +226,8 @@ behind the goal, the high near and far side, the reverse long zoom and the net, 
   kicking thigh with hip yaw (up to 2.7 rad vs ≤ 0.4 rad in the reference) so the shin met the ball
   from an unnatural angle: the knee looked inverted. A dead-banded penalty plus early termination
   on hip yaw/roll deviation removed the twist (max 0.81 rad), and goals *rose* from 68% to 87%.
+### Extending the performance: landing, get-up, celebration, more players
+
 - **Landing from a second camera.** The side replay cuts off after the strike, so the landing comes
   from the close-up angle (real time, 25 fps), joined at the best-matching pose with a 0.2 s blend
   and a Procrustes yaw alignment, then re-grounded with the robot's own collision geometry. Warm-started
@@ -249,6 +259,8 @@ behind the goal, the high near and far side, the reverse long zoom and the net, 
   places each palm relative to the shoulder in the torso frame, scaled to the G1's arm length;
   contacts are detected relative to each clip's closest approach and pinned onto the G1's head and
   the other palm. The two gestures are chained with a relaxed stand before and after.
+### Chaining five robots through one ball
+
 - **A mirrored move.** The kick task always crossed from Ronaldo's front-right; in Turin the cross came
   from Carvajal on the attacking right wing, i.e. from Ronaldo's front-left (his back to goal). Every
   robot placed from the hand-offs inherited it: Carvajal crossed from the wrong wing and UEFA's camera
@@ -269,6 +281,8 @@ behind the goal, the high near and far side, the reverse long zoom and the net, 
 - **Robots switching on camera.** In wide shots, Buffon changing from his dive rollout to his standing
   pose, or the kicking Ronaldo appearing at his run-up, showed as pop-ins. The switches now happen on
   cuts to close-ups of Carvajal's cross and of the kick.
+### Infrastructure
+
 - **Warm-starting with new inputs.** Ball observations are appended to the policy input; the
   first layer, normaliser and Adam moments are widened with zeros ([`tools/expand_checkpoint.py`](tools/expand_checkpoint.py)),
   so the kick policy keeps its behaviour while learning to use the ball.
