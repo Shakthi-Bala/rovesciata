@@ -23,7 +23,7 @@ $FF -v error -y -i "$R/$NAME.mp4" -vf scale=960:-2 -c:v libx264 -preset slow -b:
   -pix_fmt yuv420p -an docs/media/full_move.mp4
 GIF="split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle"
 # the README's top GIF: from the 1080p master, 800 px, 15 fps, 256 colours, ordered dither (~20 MB for the
-# 6.3 s live take; error diffusion was sharper by eye but 21-30 MB)
+# 6.3 s live take; error-diffusion dithering came out at 21-30 MB at 800-960 px)
 $FF -v error -y -t "$LIVE_S" -i "$R/$NAME.mp4" -vf "fps=15,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=256:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle" docs/media/full_move_live.gif
 $FF -v error -y -ss "$OV_START" -t "$OV_LEN" -i "$SRC" -vf "fps=12,scale=560:-1:flags=lanczos,$GIF" docs/media/ovation.gif
 ls -la docs/media/full_move.mp4 docs/media/full_move_live.gif docs/media/ovation.gif
