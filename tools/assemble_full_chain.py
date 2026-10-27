@@ -154,7 +154,7 @@ def main():
   Rg = yaw_R(math.atan2(gk[1], gk[0]) - math.atan2(gb_d[1], gb_d[0]))
   tg = ck - Rg @ np.asarray(KS["goal_center_m"], float)
   tg[2] = 0.0
-  swap = s_carv + carv_strike  # the camera is on Carvajal
+  swap = s_carv + carv_strike - 30  # on the cut from the live wide take to the close-up of Carvajal's cross
   face = int(round(a.keeper_face_s / dt))
 
   def actor(name, d, X, start, role=None, **kw):

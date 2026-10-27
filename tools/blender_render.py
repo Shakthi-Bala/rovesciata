@@ -642,15 +642,30 @@ def main():
     out = []
     pss = tracks.get("passer")
     start = (int(pss[0].get("start", 0)) + int(pss[0]["strike_frame"]) - 60 - K0) if pss else -40
-    out.append(follow("main_live", start, goal_f + 60, 1.0, lens=105.0, fstop=11.0, name="live"))
+    # Robots switch where the wide cameras would show it: Buffon (lying after his dive -> standing
+    # in goal) at Carvajal's strike, the kicking Ronaldo appearing at his run-up (kicker frame 0).
+    # The live wide take ends before the first; close-ups carry the cross and the kick.
+    swap = min([int(sp_["visible"][1]) for sp_, _, _ in tracks.values()
+                if sp_.get("visible") and sp_["visible"][1] < K0 + T and sp_.get("role") == "keeper"] or [K0 + 1])
+    live_end = min(goal_f + 60, swap - 1 - K0)  # the switch happens on this cut
+    out.append(follow("main_live", start, live_end, 1.0, lens=105.0, fstop=11.0, name="live"))
+    if "cross" in by and live_end < 0:  # over Carvajal's shoulder until the kicker appears
+      out.append(("cross_close", live_end, 0, 1.0) + tuple(by["cross"][4:]))
+    if live_end < goal_f:  # Cristiano's overhead kick in close-up, real speed, into the net
+      kt = damped(track(lambda f: 0.12 * ramp(f, strike - 4, strike + 6) + 0.55 * ramp(f, strike + 6, goal_f)), 5)
+      out.append(("kick_close", max(live_end, 0), goal_f + 45, 1.0,
+                  lambda s: (sp[0] - 3.0, sp[1] - 13.0, 1.35), lambda s: kt[int(np.clip(s, 0, T - 1))],
+                  lambda s: 62.0 + 18.0 * ramp(s, strike - 30, strike), 2.8))
     out += [by[n] for n in ("celebration", "stance") if n in by]
     if "keeper" in tracks:
         kps, sh = tracks["keeper"][0], tracks["shooter"][0]
         save = int(kps.get("start", 0)) + int(kps["save_frame"]) - K0
         s_str = int(sh.get("start", 0)) + int(sh["strike_frame"]) - K0
         out.append(follow("behind_goal", s_str - 30, save + 60, 1.0, name="replay_behind_goal"))
-        out.append(follow("high_near", save - 20, goal_f + 20, 1.0, name="replay_high"))
+        out.append(follow("high_near", save - 20, min(goal_f + 20, swap - 1 - K0), 1.0, name="replay_high"))
     out.append(follow("side_high", strike - 25, strike + 30, 3.0, fstop=4.0, name="replay_side_high"))
+    if "replay_side" in by:  # the low pitch-side close-up of the kick, 4x slow
+      out.append(by["replay_side"])
     out.append(follow("reverse_tele", strike - 5, goal_f + 40, 1.5, fstop=5.6, name="replay_reverse_tele"))
     out += [by[n] for n in ("replay_netcam", "ovation", "zidane") if n in by]
     return out
