@@ -379,3 +379,8 @@ public "overhead kick from all angles" video (also the source of the camera cali
 `data/cameras/`), and those in `docs/media/zidane_reaction.gif` from
 public TV clips of the match, shown in reduced form for research commentary; the source videos
 are not redistributed.
+
+<p align="center">
+  <img src="docs/media/full_move_live.gif" alt="Live wide shot from UEFA's main camera position: Ronaldo's cut-back, Vazquez's first-time shot, Buffon's diving save parried out toward Carvajal on the right wing, all G1 robots" width="100%">
+</p>
+<p align="center"><sub>Five G1 policies, one ball: the build-up of Ronaldo's goal in Turin, live from UEFA's main camera position. <b><a href="docs/media/full_move_1080p.mp4">▶ The full 56 s edit in 1080p</a></b>.</sub></p>
