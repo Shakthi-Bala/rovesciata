@@ -319,8 +319,12 @@ tools/
   blender_stadium.py   procedural floodlit stadium (pitch, stands, crowd, roofs, boards, lights)
   blender_render.py    Cycles broadcast edit of a rollout (live shot + slow-motion replays, haze, bloom)
   make_readme_*.py     the figures and GIFs on this page
-slurm/                 cluster jobs: stage1_gvhmr.sbatch (video -> robot motion), stage0_track.sbatch (train/eval),
-                       eval_render.sbatch (re-render a checkpoint), blender_render.sbatch (Cycles render on a GPU node)
+slurm/                 cluster jobs: stage1_gvhmr.sbatch (video -> robot motion), detect_tracks.sbatch (YOLO tracks),
+                       stage0_track.sbatch (train/eval), eval_render.sbatch (re-render a checkpoint),
+                       record_crosses.sbatch / record_parries.sbatch (balls for the next robot),
+                       full_move_chain.sbatch / full_move_chain2.sbatch (the five-robot chain),
+                       blender_render.sbatch (Cycles render on a GPU node), readme_media.sbatch (README media),
+                       env_mjlab.sh (OSMesa rendering environment)
 setup/                 pinned third-party installs, body-model linking
 data/retarget/         the retargeted kick (Unitree CSV: xyz, quat xyzw, 29 joints) + stats
 ```

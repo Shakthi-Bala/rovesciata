@@ -293,8 +293,13 @@ def main():
   bv = np.diff(ball, axis=0) / dt
   sg = bv[:, :2] @ gd[:2]  # ball speed toward the goal
   rise = sg[3:] - sg[:-3]  # the strike can spread over two steps (ball22: 3.8 -> 7.8 -> 11.7 m/s)
-  k0 = int(np.nonzero(rise > 4.0)[0][0])
-  strike = k0 + int(np.argmax(np.diff(sg)[k0:k0 + 4])) + 1  # the biggest single-step jump in that window
+  hits = np.nonzero(rise > 4.0)[0]
+  if len(hits):
+    k0 = int(hits[0])
+    strike = k0 + int(np.argmax(np.diff(sg)[k0:k0 + 4])) + 1  # the biggest single-step jump in that window
+  else:  # no clear strike (a miss or a ball-less rollout): cut around the largest single-step change
+    strike = int(np.argmax(np.diff(sg))) + 1 if len(sg) > 1 else 0
+    print(f"[blender] warning: no strike found (ball speed toward goal never rose by 4 m/s); using frame {strike}")
   past = (ball[:, :2] - gc[:2]) @ gd[:2]
   crossed = np.nonzero(past > 0.11)[0]
   goal_f = int(crossed[crossed > strike][0]) if len(crossed[crossed > strike]) else min(T - 1, strike + 50)
