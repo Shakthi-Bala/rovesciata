@@ -18,7 +18,6 @@ from tensorboard.backend.event_processing.event_accumulator import EventAccumula
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "media"
-SCRATCH = Path("/scratch/sbalamurugan/tmp/claude-901049666/-home-sbalamurugan/95696528-a383-40ac-802e-91e5286a0828/scratchpad")
 
 THEMES = {
   "light": dict(surface="#fcfcfb", ink="#0b0b0b", ink2="#52514e", grid="#e7e6e2", c1="#2a78d6", c2="#eb6834"),
@@ -148,7 +147,7 @@ def fig_ball(t, theme):
 
 def fig_physics_root(t, theme):
   fps = 75.0
-  raw = np.loadtxt(SCRATCH / "raw_75fps.csv", delimiter=",")
+  raw = np.loadtxt(ROOT / "data/retarget/kick_side_f6-92_static_75fps_raw.csv", delimiter=",")  # before the physics root
   fixed = np.loadtxt(ROOT / "data/retarget/kick_side_f6-92_static_75fps.csv", delimiter=",")
   info = json.loads((ROOT / "data/retarget/kick_side_f6-92_static_75fps_stats.json").read_text())["physics_root"]
   tt = np.arange(len(raw)) / fps

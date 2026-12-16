@@ -50,6 +50,11 @@ def main():
     if extra:
       w = ck[key]["mlp.0.weight"]
       old, new = widen_model(ck[key], parse(extra))
+      # Adam moments are matched to their layer by shape below: two first layers of the same shape
+      # widened by different amounts would be ambiguous.
+      if shapes.get((w.shape[0], old), new) != new:
+        raise SystemExit(f"actor and critic first layers are both {tuple(w.shape)} but widened differently; "
+                         "cannot match the optimizer moments by shape")
       shapes[(w.shape[0], old)] = new
       print(f"{key}: inputs {old} -> {new}")
 

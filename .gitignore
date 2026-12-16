@@ -45,3 +45,6 @@ cookies.txt
 
 # graphify knowledge graph (rebuilt locally by git hooks: graphify-init / graphify hook install)
 graphify-out/
+
+# per-user Claude Code settings (local hooks with absolute paths)
+.claude/
