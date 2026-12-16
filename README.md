@@ -331,52 +331,108 @@ data/retarget/         the retargeted kick (Unitree CSV: xyz, quat xyzw, 29 join
 
 ## Reproduce
 
-**Inputs not in this repository** (both directories are gitignored):
+Written for a SLURM cluster with NVIDIA GPUs (WPI Turing). Every training run takes ~1–1.5 h on one GPU.
+Trained checkpoints are not published, so each policy is trained from the commands below.
 
-- `data/clips/`: clips cut from UEFA's public video
-  ["Cristiano Ronaldo overhead kick from all angles!"](https://www.youtube.com/watch?v=Nt8198a0acA) at its native 25 fps:
-  `kick_side` (the pitch-side slow-motion replay), `kick_closeup` (the close-up with the landing), `cross_carvajal`,
-  and for the build-up `buildup_live`, `buildup_close` and `save_behind` (timeline in
-  [`docs/full_sequence.md`](docs/full_sequence.md)). The celebration (`celeb_*`) and Zidane (`zidane_*`) clips come from
-  public TV footage of the match. `slurm/stage1_gvhmr.sbatch` takes the clip name and frame range (`CLIP`, `START`, `END`);
-  the frame ranges used are in the names of the CSVs in `data/retarget/` (e.g. `kick_side_f6-92`).
-- `data/lafan1_g1/`: LAFAN1 motion capture already retargeted to the G1, from the
-  [LAFAN1 Retargeting Dataset](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset) (`g1/*.csv`):
-  `dance1_subject2` (pipeline check), `fallAndGetUp1_subject1` (the get-up and the standing pose).
-
-The retargeted motions themselves are committed (`data/retarget/`), so training can start from them without
-the video steps.
+### 1. Setup
 
 ```bash
-bash setup/install.sh                                # GVHMR, GMR, mjlab at pinned commits (+ envs)
-bash setup/link_body_models.sh <dir with models_smplx_v1_1.zip>   # SMPL-X licence required
-sbatch slurm/stage1_gvhmr.sbatch                     # clip -> 3D human -> G1 motion (+ side-by-side video)
-# motion tracking, airtime curriculum
-STAGE=2 MOTION=kick_air06 CSV=data/retarget/kick_side_f6-92_static_75fps_air06.csv CSV_FPS=75 \
-  ITERS=10000 sbatch slurm/stage0_track.sbatch
-STAGE=2 MOTION=kick_air07 CSV=data/retarget/kick_side_f6-92_static_75fps_air07.csv CSV_FPS=75 \
-  ITERS=5000 RESUME_RUN=<air06 run> RESUME_CKPT=<last model_*.pt> sbatch slurm/stage0_track.sbatch
-# ball task (warm start: widen the kick policy's inputs first)
-python tools/expand_checkpoint.py --src <kick model.pt> --dst logs/rsl_rl/g1_kick_ball/warmstart/model.pt \
-  --actor-extra 3:3.0 3:6.0 --critic-extra 3:3.0 3:6.0 1:0.5
-STAGE=3 TASK=G1-Kick-Ball-Flat EXP=g1_kick_ball MOTION=kick_air06 CSV=... CSV_FPS=75 ITERS=5000 \
-  RESUME_RUN=warmstart RESUME_CKPT=model.pt sbatch slurm/stage0_track.sbatch
-# path-traced render of one rollout (Blender 5.1, GPU)
-python tools/eval_render_local.py --task G1-Kick-Ball-Guard-Flat --checkpoint-file <model.pt> \
-  --motion-file data/motions/kick_land_lie.npz --single-kick --flight-time-s 5 --seed 7 \
-  --dump-states --no-video --output-dir outputs/eval/states
-python tools/export_blender_scene.py outputs/eval/states
-SCENE=outputs/eval/states/blender NAME=goal_stadium sbatch slurm/blender_render.sbatch
-# the whole move: chain the trained policies by their balls, then render with UEFA's cameras
-CKPT_PASS=... CKPT_SHOT=... CKPT_KEEPER=... sbatch slurm/full_move_chain.sbatch          # pass -> shot -> save
-CKPT_KEEPER=<keeper6> CKPT_CARV=<carvajal_receive3_r> OUT=outputs/eval/full_move4 \
-  sbatch slurm/full_move_chain2.sbatch                                                 # -> Carvajal -> kick
-ACTORS=outputs/eval/full_move4/actors.json NAME=full_move \
-  ARGS="--uefa-cameras data/cameras --humanoid-crowd outputs/crowd --ovation 1.0" sbatch slurm/blender_render.sbatch
+bash setup/install.sh        # GVHMR, GMR, mjlab at pinned commits + their environments
+source slurm/env_mjlab.sh    # each session: headless rendering (OSMesa) and $MJPY, mjlab's python + this repo's tasks
 ```
 
-Written for a SLURM cluster (WPI Turing): MuJoCo renders with OSMesa
-(`slurm/env_mjlab.sh`); the GVHMR env (torch 2.3 + cu121) needs a pre-Blackwell GPU (L40S/A100/H100).
+Always run this repo's scripts through `$MJPY`: it registers the `G1-*` tasks from `src/g1kick`.
+SLURM jobs post progress to Discord if a webhook is in `.discord_webhook` (optional; skipped otherwise).
+
+### 2. Motions (optional: already in the repo)
+
+The retargeted robot motions are committed in `data/retarget/`, so you can skip to step 3. To rebuild them from video:
+
+- put the clips in `data/clips/`: cut from UEFA's public video
+  ["Cristiano Ronaldo overhead kick from all angles!"](https://www.youtube.com/watch?v=Nt8198a0acA) at 25 fps
+  (`kick_side` = the pitch-side slow-motion replay; frame ranges are in the CSV names, e.g. `kick_side_f6-92`;
+  build-up timeline in [`docs/full_sequence.md`](docs/full_sequence.md));
+- link the SMPL-X body model (free licence from [smpl-x.is.tue.mpg.de](https://smpl-x.is.tue.mpg.de)):
+  `bash setup/link_body_models.sh <folder with models_smplx_v1_1.zip>`;
+- `sbatch slurm/stage1_gvhmr.sbatch` (defaults: Ronaldo in `kick_side`) → `data/retarget/kick_side_f6-92_static_75fps.csv`
+  (GVHMR's torch 2.3 needs a pre-Blackwell GPU: L40S, A100 or H100).
+
+The get-up and the standing pose also need LAFAN1 (motion capture retargeted to the G1): download `g1/*.csv` from the
+[LAFAN1 Retargeting Dataset](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset) into `data/lafan1_g1/`.
+
+### 3. Train the bicycle kick (airtime curriculum)
+
+The real 0.8 s jump fails from scratch, so train 0.6 s → 0.7 s → 0.8 s, each warm-started from the previous run:
+
+```bash
+K=data/retarget/kick_side_f6-92_static_75fps
+CSV=${K}_air06.csv CSV_FPS=75 MOTION=kick_air06 RUN_NAME=kick_air06 ITERS=10000 sbatch slurm/stage0_track.sbatch
+CSV=${K}_air07.csv CSV_FPS=75 MOTION=kick_air07 RUN_NAME=kick_air07 ITERS=5000 \
+  RESUME_RUN='.*_kick_air06' sbatch slurm/stage0_track.sbatch
+CSV=${K}.csv       CSV_FPS=75 MOTION=kick_air08 RUN_NAME=kick_air08 ITERS=5000 \
+  RESUME_RUN='.*_kick_air07' sbatch slurm/stage0_track.sbatch
+```
+
+Each job trains, then evaluates and renders the policy into `outputs/eval/<run>/` (`metrics.json`, `rollout.mp4`).
+`RESUME_RUN` is a pattern for a run folder in `logs/rsl_rl/<experiment>/`; its latest checkpoint is used.
+
+### 4. Add the ball, then aim for goal
+
+The ball tasks give the policy extra inputs (ball position/velocity), so widen the kick policy first, then train
+the ball stages in order, each warm-started from the previous one (`EXP=g1_kick_ball` for all of them):
+
+```bash
+mkdir -p logs/rsl_rl/g1_kick_ball/warmstart
+SRC=$(ls -v "$(ls -d logs/rsl_rl/g1_tracking/*_kick_air06 | tail -1)"/model_*.pt | tail -1)   # newest checkpoint
+$MJPY tools/expand_checkpoint.py --src "$SRC" \
+  --dst logs/rsl_rl/g1_kick_ball/warmstart/model_0.pt --actor-extra 3:3.0 3:6.0 --critic-extra 3:3.0 3:6.0 1:0.5
+TASK=G1-Kick-Ball-Flat EXP=g1_kick_ball CSV=${K}_air06.csv CSV_FPS=75 MOTION=kick_air06 RUN_NAME=ball_air06 \
+  ITERS=5000 RESUME_RUN=warmstart sbatch slurm/stage0_track.sbatch
+```
+
+| Stage | `TASK` | `CSV` (in `data/retarget/`) |
+|---|---|---|
+| ball, 0.6 → 0.7 → 0.8 s | `G1-Kick-Ball-Flat` | `kick_side_f6-92_static_75fps_air06.csv`, `..._air07.csv`, `kick_side_f6-92_static_75fps.csv` |
+| land and lie (fall penalty, hip guard) | `G1-Kick-Ball-Guard-Flat` | `kick_land_lie_75fps.csv` |
+| get up, celebrate, hands on hips | `G1-Kick-Ball-Guard-Relax-Flat` | `kick_land_getup_75fps.csv`, then `kick_celebration_hips_75fps.csv` |
+| crosses from Carvajal (full move) | `G1-Kick-Ball-Carvajal-Left-Flat` | `kick_celebration_hips_75fps.csv` |
+
+For each next stage, change `TASK`, `CSV`, `MOTION` (a short name, e.g. `kick_land_lie`) and `RUN_NAME`, and set
+`RESUME_RUN` to the previous ball run.
+Ball runs also get a one-kick goal evaluation (`outputs/eval/<run>_single_kick/`).
+
+### 5. Render in the stadium (Blender 5.1, GPU)
+
+```bash
+RUN=$(ls -d logs/rsl_rl/g1_kick_ball/*_<your land-and-lie run> | tail -1)
+TASK=G1-Kick-Ball-Guard-Flat CKPT=$(ls -v $RUN/model_*.pt | tail -1) NPZ=data/motions/kick_land_lie.npz \
+  OUT=outputs/eval/states ARGS="--single-kick --flight-time-s 5 --seed 7 --dump-states --no-video" \
+  sbatch slurm/eval_render.sbatch                                  # one simulated kick, states saved
+third_party/mjlab/.venv/bin/python tools/export_blender_scene.py outputs/eval/states   # after that job ends
+SCENE=outputs/eval/states/blender NAME=goal_stadium sbatch slurm/blender_render.sbatch   # -> outputs/blender/goal_stadium/
+```
+
+(`data/motions/<MOTION>.npz` is written by the training job in step 3/4.)
+
+### 6. The whole move (advanced)
+
+Each player is its own policy, trained like step 3 with `EXP=g1_kick_ball`. The balls each player receives are
+committed in `data/crosses/`, so the five can be trained independently:
+
+| Player | `TASK` | `CSV` | `CSV_FPS` |
+|---|---|---|---|
+| Ronaldo's pass | `G1-Pass-Ball-Flat` | `ronaldo_pass_30fps.csv` | 30 |
+| Vázquez's shot | `G1-Shot-FirstTime-Passes-Flat` | `vazquez_shot_30fps.csv` | 30 |
+| Buffon's save¹ | `G1-Keeper-Parry-R-Flat` | `buffon_save_30fps.csv` | 30 |
+| Carvajal's cross | `G1-Cross-Receive-R-Flat` | `cross_carvajal_full_75fps.csv` | 75 |
+| Ronaldo's kick | `G1-Kick-Ball-Carvajal-Left-Flat` | `kick_celebration_hips_75fps.csv` | 75 |
+
+¹ The keeper starts from the trained shot policy (`RESUME_RUN=<shot run>`); from scratch it learned to dive at
+everything.
+
+Chaining them through one ball and rendering the scene: `slurm/full_move_chain.sbatch`, then
+`slurm/full_move_chain2.sbatch`, then `slurm/blender_render.sbatch` with `ACTORS=`; each script's header lists its
+inputs, and [`docs/full_sequence.md`](docs/full_sequence.md) the plan.
 
 ## Credits
 
