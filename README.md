@@ -375,6 +375,14 @@ public "overhead kick from all angles" video (also the source of the camera cali
 public TV clips of the match, shown in reduced form for research commentary; the source videos
 are not redistributed.
 
+## License
+
+The code in this repository is released under the [MIT License](LICENSE). It covers this repository's
+own code, motions and renders only: GVHMR, GMR, mjlab, MuJoCo Warp and rsl_rl are installed separately
+by `setup/install.sh` and keep their own licences, the SMPL-X body models are under the SMPL-X licence,
+and the broadcast frames in `docs/media/hero.gif` and `docs/media/zidane_reaction.gif` remain the
+property of their rights holders.
+
 <a id="the-whole-move-live"></a>
 
 <p align="center">
