@@ -1,6 +1,6 @@
 # Ronaldo's Bicycle Kick on a Unitree G1 Humanoid
 
-**From one broadcast replay to a physics-simulated humanoid that strikes the ball overhead, with no motion capture.**
+**From one broadcast replay to a physics-simulated humanoid that strikes the ball overhead: the kick is learned from video alone, with no motion capture.**
 
 <p>
   <img alt="MuJoCo Warp" src="https://img.shields.io/badge/sim-MuJoCo%20Warp-1f6feb">
@@ -330,6 +330,22 @@ data/retarget/         the retargeted kick (Unitree CSV: xyz, quat xyzw, 29 join
 ```
 
 ## Reproduce
+
+**Inputs not in this repository** (both directories are gitignored):
+
+- `data/clips/`: clips cut from UEFA's public video
+  ["Cristiano Ronaldo overhead kick from all angles!"](https://www.youtube.com/watch?v=Nt8198a0acA) at its native 25 fps:
+  `kick_side` (the pitch-side slow-motion replay), `kick_closeup` (the close-up with the landing), `cross_carvajal`,
+  and for the build-up `buildup_live`, `buildup_close` and `save_behind` (timeline in
+  [`docs/full_sequence.md`](docs/full_sequence.md)). The celebration (`celeb_*`) and Zidane (`zidane_*`) clips come from
+  public TV footage of the match. `slurm/stage1_gvhmr.sbatch` takes the clip name and frame range (`CLIP`, `START`, `END`);
+  the frame ranges used are in the names of the CSVs in `data/retarget/` (e.g. `kick_side_f6-92`).
+- `data/lafan1_g1/`: LAFAN1 motion capture already retargeted to the G1, from the
+  [LAFAN1 Retargeting Dataset](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset) (`g1/*.csv`):
+  `dance1_subject2` (pipeline check), `fallAndGetUp1_subject1` (the get-up and the standing pose).
+
+The retargeted motions themselves are committed (`data/retarget/`), so training can start from them without
+the video steps.
 
 ```bash
 bash setup/install.sh                                # GVHMR, GMR, mjlab at pinned commits (+ envs)

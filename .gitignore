@@ -48,3 +48,8 @@ graphify-out/
 
 # per-user Claude Code settings (local hooks with absolute paths)
 .claude/
+
+# personal tooling (graphify knowledge-graph instructions and merge driver)
+CLAUDE.md
+.graphifyignore
+.gitattributes

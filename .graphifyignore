@@ -1,4 +1,0 @@
-# graphify: skip data/media (also respects .gitignore)
-data/
-docs/media/
-graphify-out/
