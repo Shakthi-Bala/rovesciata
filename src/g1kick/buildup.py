@@ -298,7 +298,7 @@ class ReceiveCrossCommandCfg(CrossBallMotionCommandCfg):
 
 def g1_receive_cross_env_cfg(play: bool = False, parry_file: str = "", arrive_from_deg: float = -25.0,
                              **kw) -> ManagerBasedRlEnvCfg:
-  """Carvajal's cut-back cross (cross10 settings) of the ball rolling out from Buffon's save."""
+  """Carvajal's cut-back cross of the ball rolling out from Buffon's save."""
   from .cross import g1_cross_ball_env_cfg
 
   cfg = g1_cross_ball_env_cfg(play=play, **kw)
@@ -419,12 +419,12 @@ def g1_keeper_save_env_cfg(play: bool = False, dive_from_s: float = 1.2, relax_s
 
   cfg = unitree_g1_flat_tracking_env_cfg(play=play)
   _ball_env(cfg, "ball_save_hand", ARM_BODIES)
-  # a dive and a lying keeper touch the ground with many links at once: keeper1 crashed on
+  # a dive and a lying keeper touch the ground with many links at once; the tracking default overflows:
   # "nefc overflow - please increase njmax to 332" (tracking default 250) -> NaN observations
   cfg.sim.nconmax = 90
   cfg.sim.njmax = 600
-  # keeper1b still produced a NaN physics state in a few envs (no overflow): reset those envs
-  # (rewards are already nan_to_num'ed; the observations were not)
+  # a few envs can still reach a NaN physics state: reset them
+  # (rewards are already nan_to_num'ed, observations are not)
   from mjlab.envs.mdp.terminations import nan_detection
   from mjlab.managers.termination_manager import TerminationTermCfg
 

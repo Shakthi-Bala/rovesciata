@@ -3,7 +3,7 @@
 # -> Carvajal's cross of that ball (G1-Cross-Receive-Flat, parry i -> env i) -> Ronaldo's kick on those
 # crosses. Scoring kicks are traced back; the 4 whose parry came closest to Carvajal are dumped and
 # tools/assemble_full_chain.py keeps the one whose Buffon's goal lands closest to the real goal.
-#   CKPT_KEEPER=... CKPT_CARV=... [CKPT_KICK=ball19 OUT=outputs/eval/full_move2 N=512] sbatch slurm/full_move_chain2.sbatch
+#   CKPT_KEEPER=... CKPT_CARV=... [CKPT_KICK=<kick run dir or model.pt> OUT=outputs/eval/full_move2 N=512] sbatch slurm/full_move_chain2.sbatch
 #SBATCH -J full_move2
 #SBATCH -p short
 #SBATCH -c 8
@@ -18,7 +18,7 @@ OUT=${OUT:-outputs/eval/full_move2}
 N=${N:-512}
 PASS=${PASS:-outputs/eval/full_move/pass}   # pass + shot rollouts of the first chain (same policies)
 SHOT=${SHOT:-outputs/eval/full_move/shot}
-CKPT_KICK=${CKPT_KICK:-logs/rsl_rl/g1_kick_ball/*_ball22_left}  # ball19 (front-right crosses) with KICK_TASK=G1-Kick-Ball-Carvajal-Flat
+CKPT_KICK=${CKPT_KICK:-logs/rsl_rl/g1_kick_ball/*_ball22_left}  # run dir or checkpoint of the kick policy
 PY=third_party/mjlab/.venv/bin/python
 mkdir -p "$OUT"
 latest() {  # a checkpoint file, or a run dir/glob -> its last model_*.pt

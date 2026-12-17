@@ -72,11 +72,11 @@ class CrossBallMotionCommand(KickBallMotionCommand):
 
   def _write_ball(self, env_ids: torch.Tensor) -> None:
     """The ball is out of play (parked) except from `spawn_lead_s` before the strike until the
-    end of the strike window: resting on the grass during the jog-in, it was kicked away by
-    the approaching feet before the strike (cross2: 0 % strikes)."""
+    end of the strike window: resting on the grass during the jog-in, it gets kicked away by
+    the approaching feet before the strike."""
     origin = self._env.scene.env_origins[env_ids]
     pos = self.ball_rest[None] + origin
-    k = self.time_steps[env_ids]  # integer steps: float times skipped the 1-step spawn window (cross6)
+    k = self.time_steps[env_ids]  # integer steps: float times can skip the 1-step spawn window
     win = int(round(self.cfg.contact_window_s / self._env.step_dt))
     out = (k < self._spawn_step()) | (k > self.contact_step + win)
     park = origin + torch.tensor([30.0, 30.0, self.cfg.ball_radius], device=self.device)

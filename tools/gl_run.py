@@ -34,7 +34,6 @@ if os.environ.get("MUJOCO_GL", "").lower() == "osmesa":
   import OpenGL.GL  # noqa: F401  (must precede `import mujoco`)
 
 
-
 def _retry_tensorboard_writes():
   """The Ceph home/scratch filesystems occasionally return EAGAIN (BlockingIOError) on
   append; tensorboard's writer doesn't retry, which killed a 3 h run at iter 14950/15000."""

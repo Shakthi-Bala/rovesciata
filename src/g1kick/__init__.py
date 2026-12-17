@@ -1,4 +1,4 @@
-"""Registers the Stage 3 kick-with-ball task with mjlab. Import before mjlab's train/play."""
+"""mjlab task registrations for the G1 football tasks. Import before mjlab's train/play (tools/gl_run.py does)."""
 
 from mjlab.tasks.registry import register_mjlab_task
 from mjlab.tasks.tracking.config.g1.rl_cfg import unitree_g1_tracking_ppo_runner_cfg
@@ -87,7 +87,7 @@ register_mjlab_task(
 )
 
 # Linked: the kicker starts at its own spot and bends its run-up onto the path of a cross actually
-# delivered by the crosser policy (cross5, 1k recorded crosses), reacting once the ball is in the air.
+# delivered by the crosser policy (1k recorded crosses), reacting once the ball is in the air.
 LINKED_TASK_ID = "G1-Kick-Ball-Carvajal-Linked-Flat"
 _CARVAJAL_1K = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "data/crosses/carvajal_cross5_1k.npz")
 
@@ -135,8 +135,8 @@ register_mjlab_task(
   runner_cls=MotionTrackingOnPolicyRunner,
 )
 
-# shot1 plateaued at ~20 % strikes on scripted lobs: train on Ronaldo's recorded passes (80 %), with
-# stronger/wider strike shaping
+# Trained on Ronaldo's recorded passes (80 % of resets) with stronger, wider strike shaping; on scripted lobs
+# alone the shot plateaued at ~20 % strikes
 SHOT_PASSES_TASK_ID = "G1-Shot-FirstTime-Passes-Flat"
 _PASSES = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "data/crosses/ronaldo_pass1.npz")
 _SHOT2 = dict(relax_after_s=2.6, strike=(8.0, 10.0, 0.3, 0.25), cross_file=_PASSES, cross_file_prob=0.8)
@@ -160,11 +160,10 @@ register_mjlab_task(
   runner_cls=MotionTrackingOnPolicyRunner,
 )
 
-# keeper1c: 31 % saves but episodes end at the take-off (ee_body_pos terminations; adaptive sampling
-# 79 % on the dive bin): a G1 cannot follow Buffon's flying dive closely -> loosen 6x from 2.4 s
+# A G1 cannot follow Buffon's flying dive closely, so the tracking terminations loosen 6x from 2.4 s
 KEEPER_LOOSE_TASK_ID = "G1-Keeper-Save-Loose-Flat"
-# keeper2 (loose) still failed from the motion start: it sank out of the opening stand within 0.6 s
-# (adaptive sampling had put ~80 % of starts on the dive) -> half of the starts uniform over the motion
+# Half of the episode starts are uniform over the motion: adaptive sampling alone put ~80 % of them on the
+# dive, and the opening stand was never learned
 _BUFFON_LOOSE = dict(_BUFFON, dive_from_s=2.4, relax_scale=6.0, adaptive_uniform_ratio=0.5)
 register_mjlab_task(
   task_id=KEEPER_LOOSE_TASK_ID,
@@ -174,9 +173,7 @@ register_mjlab_task(
   runner_cls=MotionTrackingOnPolicyRunner,
 )
 
-# keeper1c-3 never stood through the opening (episodes ~25 steps from any start); the shot2 policy
-# stands fine in this env with Buffon's motion, so the keeper policies had learned to throw themselves
-# at the save: no fall penalty (pass/shot use -200). Loose dive + uniform starts + fall penalty.
+# + fall penalty: without it the keeper learns to throw itself at every shot (a dive looks like a fall)
 KEEPER_FALL_TASK_ID = "G1-Keeper-Save-Loose-Fall-Flat"
 _BUFFON_FALL = dict(_BUFFON_LOOSE, fall_penalty=200.0)
 register_mjlab_task(
@@ -194,7 +191,7 @@ KEEPER_PARRY_TASK_ID = "G1-Keeper-Parry-Flat"
 CARVAJAL_SPOT_PITCH = (-16.82, 10.34)
 _SHOTS = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "data/crosses/vazquez_shot2.npz")
 _BUFFON_PARRY = dict(_BUFFON_FALL, parry_target_pitch=CARVAJAL_SPOT_PITCH, parry=(15.0, 9.0),
-                     cross_file=_SHOTS, cross_file_prob=0.8)  # 224 shots from shot2 on Ronaldo's passes
+                     cross_file=_SHOTS, cross_file_prob=0.8)  # 224 recorded first-time shots
 register_mjlab_task(
   task_id=KEEPER_PARRY_TASK_ID,
   env_cfg=g1_keeper_save_env_cfg(**_BUFFON_PARRY),
@@ -203,7 +200,7 @@ register_mjlab_task(
   runner_cls=MotionTrackingOnPolicyRunner,
 )
 
-# Carvajal crosses the ball rolling out from Buffon's save (recorded parries), cut-back like cross10
+# Carvajal crosses the ball rolling out from Buffon's save (recorded parries), as a cut-back
 RECEIVE_CROSS_TASK_ID = "G1-Cross-Receive-Flat"
 _PARRIES = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "data/crosses/buffon_parries.npz")
 register_mjlab_task(
@@ -228,10 +225,10 @@ register_mjlab_task(
   runner_cls=MotionTrackingOnPolicyRunner,
 )
 
-# --- after the mirror fix (front-left crosses, ball22): Carvajal on the attacking RIGHT wing ----------
-# tools/carvajal_spot.py on ball22's kicks of Carvajal's crosses: strike 17.05 m out, 10.2 m to the
-# attacker's right; a parry from Buffon's save point travels 17.7 m and arrives from -23.4 deg of his TORSO
-# heading (the task's reference; +25.3 was measured from the pelvis, turned 49 deg from the torso at the strike)
+# --- real geometry (crosses from Ronaldo's front-left): Carvajal on the attacking RIGHT wing ---------------
+# From tools/carvajal_spot.py: he strikes 17.05 m out, 10.2 m to the attacker's right; a parry from Buffon's
+# save point travels 17.7 m and arrives from -23.4 deg of his torso heading (the task's reference frame; his
+# pelvis is turned 49 deg from the torso at the strike)
 CARVAJAL_SPOT_PITCH_R = (-17.05, -10.2)
 KEEPER_PARRY_R_TASK_ID = "G1-Keeper-Parry-R-Flat"
 _BUFFON_PARRY_R = dict(_BUFFON_PARRY, parry_target_pitch=CARVAJAL_SPOT_PITCH_R)
