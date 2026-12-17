@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stage 0/2: train a BeyondMimic-style whole-body tracking policy for G1 in mjlab
+# Train a BeyondMimic-style whole-body tracking policy for G1 in mjlab
 # (MuJoCo Warp) on one retargeted motion CSV, then evaluate + render it headlessly.
 #
 #   sbatch slurm/stage0_track.sbatch                                   # LAFAN1 dance (default)
@@ -28,7 +28,7 @@ CSV=${CSV:-data/lafan1_g1/${MOTION}.csv}
 CSV_FPS=${CSV_FPS:-30}
 ITERS=${ITERS:-10000}
 NUM_ENVS=${NUM_ENVS:-4096}
-TASK=${TASK:-Mjlab-Tracking-Flat-Unitree-G1}   # Stage 3: TASK=G1-Kick-Ball-Flat EXP=g1_kick_ball
+TASK=${TASK:-Mjlab-Tracking-Flat-Unitree-G1}   # ball tasks: TASK=G1-Kick-Ball-Flat EXP=g1_kick_ball
 EXP=${EXP:-g1_tracking}
 NPZ=data/motions/${MOTION}.npz
 RUN_NAME=${RUN_NAME:-${MOTION}_it${ITERS}}

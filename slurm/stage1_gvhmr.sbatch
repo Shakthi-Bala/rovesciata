@@ -30,7 +30,7 @@ IDS=${IDS:-6}            # Ronaldo = track 6 in kick_side (see outputs/track/kic
 START=${START:-6}        # first frame with him fully in view
 END=${END:-92}
 F_MM=${F_MM:-}           # empty = GVHMR default intrinsics
-STATIC=${STATIC:-1}      # kick_side is a moving camera (cable cam?): rotation-only VO is invalid,
+STATIC=${STATIC:-1}      # kick_side is a moving camera (likely a cable cam): rotation-only VO is invalid,
                          # so assume static; camera turning then shows up as root-yaw drift,
                          # which retarget_gvhmr.py can remove (--fix-heading)
 TAG=${TAG:-$([[ $STATIC == 1 ]] && echo static || echo vo)}

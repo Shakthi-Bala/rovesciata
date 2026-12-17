@@ -22,7 +22,6 @@ from pathlib import Path
 
 import mujoco
 import numpy as np
-import torch
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation as R
 

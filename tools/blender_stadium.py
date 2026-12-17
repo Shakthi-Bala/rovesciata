@@ -492,7 +492,7 @@ def stand(name, parent, length, loc, rot_z, mats, people, rng, ribbon_texts):
     sf.append([k, k + 1, k + 2, k + 3])
   mesh(f"{name}_seats", sv, sf, root, seat)
   # LED ribbon on the facade between the tiers
-  ob = mesh(f"{name}_ribbon", [(-hx, y1 - 0.02, facade_z[0] + 0.6), (hx, y1 - 0.02, facade_z[0] + 0.6),
+  mesh(f"{name}_ribbon", [(-hx, y1 - 0.02, facade_z[0] + 0.6), (hx, y1 - 0.02, facade_z[0] + 0.6),
                                 (hx, y1 - 0.02, facade_z[0] + 1.6), (-hx, y1 - 0.02, facade_z[0] + 1.6)], [[0, 1, 2, 3]], root, ribbon_mat)
   for i, x in enumerate(np.arange(-hx + 12, hx - 6, 24)):
     text(ribbon_texts[i % len(ribbon_texts)], root, (x, y1 - 0.05, facade_z[0] + 1.1), (math.pi / 2, 0, 0), 0.75, ribbon_txt)

@@ -1,7 +1,7 @@
-"""Stage 3 task: G1 tracks the bicycle-kick reference AND strikes a crossed ball toward goal.
+"""Bicycle-kick ball task: the G1 tracks the kick reference AND strikes a crossed ball toward goal.
 
 = mjlab's BeyondMimic G1 tracking config + a ball entity, ball-aware motion command,
-ball observations (appended LAST so a Stage 2 policy can be widened with zero weights,
+ball observations (appended LAST so a trained kick policy can be widened with zero weights,
 see tools/expand_checkpoint.py), and kick rewards on top of the unchanged tracking rewards.
 """
 
@@ -34,11 +34,10 @@ def ball_spec() -> mujoco.MjSpec:
     type=mujoco.mjtGeom.mjGEOM_SPHERE,
     size=(BALL_RADIUS, 0, 0),
     mass=BALL_MASS,
-    friction=(0.6, 0.005, 0.015),  # rolling 0.015 -> ~0.8 m/s^2 on grass (was 1e-4: rolled forever)
+    friction=(0.6, 0.005, 0.015),  # rolling friction ~0.8 m/s^2 on grass
     condim=6,  # rolling friction
-    # Direct stiffness/damping, restitution ~0.75 (drop test). priority=1 makes these the
-    # contact params for every ball contact; the old mixed solref=(0.01, 0.4) gave e=0.14,
-    # a dead ball that capped shot speed.
+    # Direct stiffness/damping: restitution ~0.75 (drop test); the default soft contact gives ~0.14,
+    # a dead ball. priority=1 makes these the parameters of every ball contact.
     solref=(-20000.0, -26.0),
     priority=1,
     contype=1 | GOAL_BIT,
@@ -150,13 +149,13 @@ def g1_kick_ball_env_cfg(play: bool = False, fall_penalty: float = 0.0,
   critic["time_to_contact"] = ObservationTermCfg(func=mdp.time_to_contact,
                                                  params={"command_name": "motion"})
 
-  # Kick rewards on top of the (unchanged) tracking rewards; tracking terms sum to ~6/step.
+  # Kick rewards on top of the unchanged tracking rewards (which sum to ~6/step).
   cfg.rewards["kick_foot_contact"] = RewardTermCfg(
     func=mdp.kick_foot_contact, weight=5.0, params={"command_name": "motion"})
   cfg.rewards["kick_foot_ball_proximity"] = RewardTermCfg(
     func=mdp.kick_foot_ball_proximity, weight=2.0,
     params={"command_name": "motion", "std": 0.15, "window_s": 0.2})
-  # Aimed + hard shots (replaced the plain "ball speed toward goal" term of runs 1-4).
+  # Aimed and hard shots.
   cfg.rewards["shot_on_target"] = RewardTermCfg(
     func=mdp.shot_on_target, weight=2.0,
     params={"command_name": "motion", "std": 1.5, "duration_s": 0.4})

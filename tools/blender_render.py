@@ -175,7 +175,6 @@ def goal_net(parent, mat, w=3.66, h=2.44, d=2.0, back=0.6):
   }
   for name, (verts, uvf) in panels.items():
     ob = mesh_obj(name, verts, [[0, 1, 2, 3]], uvs=[uvf(v) for v in verts], mat=mat, parent=parent)
-    # subdivide so the net can sag a little (simple, static)
     ob.modifiers.new("solid", "SOLIDIFY").thickness = 0.004
 
 
@@ -211,15 +210,6 @@ def smooth(ob, angle=0.6):
 def ease(x):
   x = min(max(x, 0.0), 1.0)
   return x * x * (3 - 2 * x)
-
-
-def smooth_track(p, k=7):
-  out = p.copy()
-  for i in range(len(p)):
-    out[i] = p[max(0, i - k):i + k + 1].mean(0)
-  return out
-
-
 
 
 def look_at(cam, loc, target):
@@ -292,7 +282,7 @@ def main():
 
   bv = np.diff(ball, axis=0) / dt
   sg = bv[:, :2] @ gd[:2]  # ball speed toward the goal
-  rise = sg[3:] - sg[:-3]  # the strike can spread over two steps (ball22: 3.8 -> 7.8 -> 11.7 m/s)
+  rise = sg[3:] - sg[:-3]  # the strike can spread over two steps (e.g. 3.8 -> 7.8 -> 11.7 m/s)
   hits = np.nonzero(rise > 4.0)[0]
   if len(hits):
     k0 = int(hits[0])

@@ -4,8 +4,8 @@
 The webhook URL is read from $DISCORD_WEBHOOK or the gitignored file `.discord_webhook`
 at the repo root. Stdlib only, so it runs from any env (login node, SLURM job, ...).
 
-  python3 tools/notify.py "Stage 0: training started" [plot.png video.mp4 ...]
-  python3 tools/notify.py --title "Stage 0 done" --color green "msg" plot.png
+  python3 tools/notify.py "Training started" [plot.png video.mp4 ...]
+  python3 tools/notify.py --title "Training done" --color green "msg" plot.png
 
 Never raises on network failure (a failed notification must not kill a training job).
 """

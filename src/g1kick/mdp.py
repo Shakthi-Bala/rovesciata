@@ -1,4 +1,4 @@
-"""MDP pieces for the bicycle-kick-with-ball task (Stage 3), built on mjlab's tracking task.
+"""MDP pieces for the bicycle-kick-with-ball task, built on mjlab's tracking task.
 
 KickBallMotionCommand extends mjlab's MotionCommand: every time the motion is (re)started at
 some phase (episode reset, adaptive-sampling restart, wrap-around at the motion end) the ball
@@ -374,7 +374,7 @@ def time_to_contact(env: ManagerBasedRlEnv, command_name: str) -> torch.Tensor:
 # ----------------------------------------------------------------------- rewards
 def runup_follow(env: ManagerBasedRlEnv, command_name: str, std: float) -> torch.Tensor:
   """Wide-basin horizontal tracking of the (shifted) reference anchor. The stock global position
-  reward (std 0.3 m, w0.5) is ~0 at the 1-1.5 m run-up corrections, so ball20 ignored them."""
+  reward (std 0.3 m, w0.5) is ~0 at 1-1.5 m run-up corrections, so it alone does not drive them."""
   cmd: KickBallMotionCommand = env.command_manager.get_term(command_name)
   e = (cmd.robot_anchor_pos_w[:, :2] - cmd.anchor_pos_w[:, :2]).norm(dim=-1)
   return torch.exp(-((e / std) ** 2))
@@ -395,16 +395,6 @@ def kick_foot_ball_proximity(env: ManagerBasedRlEnv, command_name: str, std: flo
   d = (torch.norm(cmd.ball.data.root_link_pos_w - foot, dim=-1) - cmd.cfg.ball_radius).clamp(min=0.0)
   near = (cmd.motion_time() - cmd.t_contact).abs() <= window_s
   return torch.where(near, torch.exp(-(d / std) ** 2), torch.zeros_like(d))
-
-
-def ball_toward_goal(env: ManagerBasedRlEnv, command_name: str, target_speed: float,
-                     duration_s: float) -> torch.Tensor:
-  """After a kick, reward ball speed toward the goal (behind the kicker), capped at target."""
-  cmd: KickBallMotionCommand = env.command_manager.get_term(command_name)
-  t = cmd.motion_time()
-  active = cmd.kicked & (t >= cmd.t_contact - cmd.cfg.contact_window_s) & (t <= cmd.t_contact + duration_s)
-  speed = cmd.ball_goal_speed().clamp(min=0.0, max=target_speed) / target_speed
-  return torch.where(active, speed, torch.zeros_like(speed))
 
 
 def shot_on_target(env: ManagerBasedRlEnv, command_name: str, std: float,
@@ -465,9 +455,8 @@ def bad_joint_deviation(env: ManagerBasedRlEnv, command_name: str, joint_names: 
   return (_joint_dev(env, command_name, joint_names).abs() > threshold).any(-1)
 
 
-
 # --- Get-up: tracking terminations that loosen after touchdown ---------------------------------
-# ball13 learned to stand up from the *reference* lying pose, but its own landing pose is flatter,
+# A policy learns to stand up from the *reference* lying pose, but its own landing pose is flatter,
 # so the strict anchor/ee terminations ended every episode at the landing and the get-up from
 # the robot's real landing state was never practised. After relax_from_s the thresholds are
 # multiplied by a scale that decays linearly from relax_scale back to 1 at the motion's end, so
@@ -493,7 +482,6 @@ def relaxed_anchor_ori(env: ManagerBasedRlEnv, command_name: str, threshold: flo
   g = cmd.robot.data.gravity_vec_w
   err = (quat_apply_inverse(cmd.anchor_quat_w, g)[:, 2] - quat_apply_inverse(cmd.robot_anchor_quat_w, g)[:, 2]).abs()
   return err > threshold * _relax_scale(env, cmd, relax_from_s, relax_scale)
-
 
 
 def relaxed_body_pos_z(env: ManagerBasedRlEnv, command_name: str, threshold: float, body_names: tuple[str, ...],

@@ -6,7 +6,7 @@ the target direction and the predicted closest approach / arrival time. eval_ren
 --cross-file replays these crosses into the bicycle-kick task.
 
   python tools/gl_run.py tools/eval_cross.py --checkpoint-file <model.pt> \
-      --motion-file data/motions/cross_carvajal.npz --out outputs/eval/cross1
+      --motion-file data/motions/cross_carvajal.npz --out outputs/eval/cross
 """
 
 import argparse
